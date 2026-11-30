@@ -515,19 +515,43 @@ class NovaBrowserUnitTest {
     }
 
     @Test
-    fun `home ad banner config embeds exact adsterra key, blocks incognito, and requires gesture on clicks`() {
+    fun `home ad banner config embeds all adsterra units, respects shivansh10120, blocks incognito, and requires gesture`() {
         assertEquals("32581614", NovaHomeAdConfig.ADSTERRA_SITE_ID)
         assertEquals("c57f7c3f38a024383985138b047e4a9c", NovaHomeAdConfig.ADSTERRA_UNIT_KEY)
-        val html = NovaHomeAdConfig.buildBannerHtml()
-        assertTrue(html.contains("'key' : 'c57f7c3f38a024383985138b047e4a9c'"))
-        assertTrue(html.contains("'height' : 50"))
-        assertTrue(html.contains("'width' : 320"))
-        assertTrue(html.contains("https://bicea.org/22/c57f7c3f38a024383985138b047e4a9c"))
+        assertEquals("30376927", NovaHomeAdConfig.ADSTERRA_WIDGET_ID)
+        assertEquals("30376928", NovaHomeAdConfig.ADSTERRA_SMARTLINK_ID)
+        assertEquals("30376926", NovaHomeAdConfig.ADSTERRA_NATIVE_ID)
+        assertEquals("30377858", NovaHomeAdConfig.ADSTERRA_SESSION_SCRIPT_ID)
+
+        val bannerHtml = NovaHomeAdConfig.buildBannerHtml()
+        assertTrue(bannerHtml.contains("'key' : 'c57f7c3f38a024383985138b047e4a9c'"))
+        assertTrue(bannerHtml.contains("'height' : 50"))
+        assertTrue(bannerHtml.contains("'width' : 320"))
+        assertTrue(bannerHtml.contains("https://bicea.org/22/c57f7c3f38a024383985138b047e4a9c"))
+
+        val nativeWithSession = NovaHomeAdConfig.buildNativeDiscoverHtml(includeSessionScript = true)
+        assertTrue(nativeWithSession.contains("https://bicea.org/21/e1b1c25af8556fb78699ba1057a74b84"))
+        assertTrue(nativeWithSession.contains("container-e1b1c25af8556fb78699ba1057a74b84"))
+        assertTrue(nativeWithSession.contains("https://bicea.org/14/cfb192c8306ba8195ea64e8f201ea782"))
+        assertTrue(nativeWithSession.contains("https://afders.org/1/05f691b46c919d53791f06bdad7db889"))
+
+        val nativeRepeat = NovaHomeAdConfig.buildNativeDiscoverHtml(includeSessionScript = false)
+        assertFalse(nativeRepeat.contains("afders.org"))
+
+        assertEquals("https://arwf.org/4/a819d50594ca2271376e8a6f650047a7", NovaHomeAdConfig.ADSTERRA_SMARTLINK_URL)
+        assertTrue(NovaHomeAdConfig.isAdFreeUnlockQuery("shivansh10120"))
+        assertTrue(NovaHomeAdConfig.isAdFreeUnlockQuery("  SHIVANSH10120 "))
+        assertFalse(NovaHomeAdConfig.isAdFreeUnlockQuery("hello world"))
 
         assertFalse(NovaHomeAdConfig.shouldShowBanner(isIncognito = true, isDismissed = false, isReady = true))
         assertFalse(NovaHomeAdConfig.shouldShowBanner(isIncognito = false, isDismissed = true, isReady = true))
         assertFalse(NovaHomeAdConfig.shouldShowBanner(isIncognito = false, isDismissed = false, isReady = false))
+        assertFalse(NovaHomeAdConfig.shouldShowBanner(isIncognito = false, isDismissed = false, isReady = true, adsDisabledForever = true))
         assertTrue(NovaHomeAdConfig.shouldShowBanner(isIncognito = false, isDismissed = false, isReady = true))
+
+        assertFalse(NovaHomeAdConfig.shouldShowPartnerHub(isIncognito = true, isDismissed = false, adsDisabledForever = false))
+        assertFalse(NovaHomeAdConfig.shouldShowPartnerHub(isIncognito = false, isDismissed = false, adsDisabledForever = true))
+        assertTrue(NovaHomeAdConfig.shouldShowPartnerHub(isIncognito = false, isDismissed = false, adsDisabledForever = false))
 
         assertFalse(NovaHomeAdConfig.isAllowedAdClick("https://example.com", hasGesture = false))
         assertFalse(NovaHomeAdConfig.isAllowedAdClick("intent://evil/#Intent;end", hasGesture = true))

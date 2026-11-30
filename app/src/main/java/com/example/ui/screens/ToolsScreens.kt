@@ -201,6 +201,14 @@ fun BookmarksScreen(
                             shape = RoundedCornerShape(18.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .animateItem(
+                                    fadeInSpec = tween(180),
+                                    fadeOutSpec = tween(160),
+                                    placementSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
                                 .clickable { onOpenUrl(item.url) }
                         ) {
                             Row(
@@ -406,6 +414,14 @@ fun QuickNotesScreen(
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .animateItem(
+                                fadeInSpec = tween(180),
+                                fadeOutSpec = tween(160),
+                                placementSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
                             .clickable {
                                 editingNote = note
                                 showEditor = true

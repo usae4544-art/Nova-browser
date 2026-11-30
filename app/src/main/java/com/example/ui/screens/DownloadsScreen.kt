@@ -346,7 +346,15 @@ fun DownloadsScreen(
                             onRetry = { onRetry(item.id) },
                             onOpen = { onOpen(item) },
                             onShare = { onShare(item) },
-                            onDelete = { onDelete(item.id) }
+                            onDelete = { onDelete(item.id) },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = androidx.compose.animation.core.tween(200),
+                                fadeOutSpec = androidx.compose.animation.core.tween(180),
+                                placementSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
                         )
                     }
                 }
@@ -660,7 +668,8 @@ private fun DownloadItemCard(
     onRetry: () -> Unit,
     onOpen: () -> Unit,
     onShare: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val glass = LocalNovaGlassColors.current
     val status = item.downloadStatus
@@ -686,7 +695,7 @@ private fun DownloadItemCard(
     LiquidGlassSurface(
         shape = RoundedCornerShape(22.dp),
         accentBorder = status == DownloadStatus.DOWNLOADING || (status == DownloadStatus.COMPLETED && isApk),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(

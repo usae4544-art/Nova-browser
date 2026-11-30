@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -110,6 +111,7 @@ import com.example.ui.components.IphoneLiquidGlassPill
 import com.example.ui.components.LiquidEdgeBlurLazyRow
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.NovaHomeAdController
+import com.example.ui.components.NovaHomePartnerDiscoverCard
 import com.example.ui.components.NovaHomeSponsoredBanner
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CoralDanger
@@ -146,7 +148,9 @@ fun NovaHomeScreen(
     onOpenReviews: () -> Unit = {},
     onOpenAccount: () -> Unit = {},
     homeAdController: NovaHomeAdController? = null,
+    nativeAdController: NovaHomeAdController? = null,
     homeAdDismissed: Boolean = false,
+    adsDisabledForever: Boolean = false,
     onDismissHomeAd: () -> Unit = {}
 ) {
     val glass = LocalNovaGlassColors.current
@@ -198,6 +202,9 @@ fun NovaHomeScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                    )
                     .padding(horizontal = 18.dp)
             ) {
             // Soft Breathing Emblem
@@ -597,6 +604,9 @@ fun NovaHomeScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                    )
                     .padding(horizontal = 18.dp)
             ) {
 
@@ -657,12 +667,24 @@ fun NovaHomeScreen(
                 }
             }
 
-            if (!isIncognito && homeAdController != null) {
+            if (!isIncognito && !adsDisabledForever && homeAdController != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 NovaHomeSponsoredBanner(
                     controller = homeAdController,
                     isIncognito = false,
                     isDismissed = homeAdDismissed,
+                    adsDisabledForever = false,
+                    onDismiss = onDismissHomeAd,
+                    onAdClick = onNavigate
+                )
+            }
+            if (!isIncognito && !adsDisabledForever && nativeAdController != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                NovaHomePartnerDiscoverCard(
+                    nativeController = nativeAdController,
+                    isIncognito = false,
+                    isDismissed = homeAdDismissed,
+                    adsDisabledForever = false,
                     onDismiss = onDismissHomeAd,
                     onAdClick = onNavigate
                 )

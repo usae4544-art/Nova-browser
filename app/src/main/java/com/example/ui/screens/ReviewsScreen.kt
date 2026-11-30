@@ -1,9 +1,18 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,6 +59,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +71,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +95,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun ReviewsScreen(
@@ -99,6 +112,8 @@ fun ReviewsScreen(
     val glass = LocalNovaGlassColors.current
     val sakugaVfx = LocalSakugaVfx.current
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     var selectedRating by remember { mutableIntStateOf(ownReview?.rating ?: 5) }
     var commentText by remember {
@@ -110,14 +125,19 @@ fun ReviewsScreen(
         )
     }
     var submitButtonCenter by remember { mutableStateOf(Offset.Zero) }
+    var submitButtonWidth by remember { mutableStateOf(0f) }
+    var likedReviewIds by rememberSaveable { mutableStateOf(listOf<Long>()) }
 
-    LaunchedEffect(ownReview) {
+    LaunchedEffect(ownReview?.id, ownReview?.rating, ownReview?.comment) {
         if (ownReview != null) {
             selectedRating = ownReview.rating
             commentText = TextFieldValue(
                 text = ownReview.comment,
                 selection = TextRange(ownReview.comment.length)
             )
+        } else {
+            selectedRating = 5
+            commentText = TextFieldValue("")
         }
     }
 
@@ -171,15 +191,24 @@ fun ReviewsScreen(
                         ) {
                             Column {
                                 Row(verticalAlignment = Alignment.Bottom) {
-                                    Text(
-                                        text = formattedScore,
-                                        style = MaterialTheme.typography.displayMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            brush = Brush.horizontalGradient(
-                                                listOf(glass.accentStart, glass.accentEnd)
+                                    AnimatedContent(
+                                        targetState = formattedScore,
+                                        transitionSpec = {
+                                            (fadeIn(tween(220)) + scaleIn(initialScale = 0.9f))
+                                                .togetherWith(fadeOut(tween(150)) + scaleOut(targetScale = 0.95f))
+                                        },
+                                        label = "avg_score_anim"
+                                    ) { scoreText ->
+                                        Text(
+                                            text = scoreText,
+                                            style = MaterialTheme.typography.displayMedium.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                brush = Brush.horizontalGradient(
+                                                    listOf(glass.accentStart, glass.accentEnd)
+                                                )
                                             )
                                         )
-                                    )
+                                    }
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "/ 5",
@@ -188,6 +217,7 @@ fun ReviewsScreen(
                                         modifier = Modifier.padding(bottom = 6.dp)
                                     )
                                 }
+                                val filledStars = avgScore.roundToInt().coerceIn(0, 5)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -197,7 +227,7 @@ fun ReviewsScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Star,
                                             contentDescription = null,
-                                            tint = if (i < avgScore.toInt()) AmberWarning else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                                            tint = if (i < filledStars) AmberWarning else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -426,9 +456,9 @@ fun ReviewsScreen(
                             )
 
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (ownReview != null) {
+                                AnimatedVisibility(visible = ownReview != null) {
                                     OutlinedButton(
-                                        onClick = { onDeleteReview(ownReview.id) },
+                                        onClick = { ownReview?.let { onDeleteReview(it.id) } },
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = MaterialTheme.colorScheme.error
                                         ),
@@ -446,8 +476,12 @@ fun ReviewsScreen(
 
                                 Button(
                                     onClick = {
-                                        sakugaVfx?.triggerImpactBurst(submitButtonCenter)
-                                        onSubmitReview(selectedRating, commentText.text)
+                                        keyboardController?.hide()
+                                        focusManager.clearFocus()
+                                        sakugaVfx?.triggerImpactBurst(submitButtonCenter, submitButtonWidth)
+                                        val finalComment = commentText.text.trim()
+                                            .ifBlank { "Rated $selectedRating/5 stars" }
+                                        onSubmitReview(selectedRating, finalComment)
                                     },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = glass.accentStart,
@@ -455,7 +489,11 @@ fun ReviewsScreen(
                                     ),
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
-                                        .onGloballyPositioned { submitButtonCenter = it.boundsInRoot().center }
+                                        .onGloballyPositioned {
+                                            val b = it.boundsInRoot()
+                                            submitButtonCenter = b.center
+                                            submitButtonWidth = b.width
+                                        }
                                         .testTag("submit_review_button")
                                 ) {
                                     Icon(
@@ -506,9 +544,24 @@ fun ReviewsScreen(
 
             // Reviews List
             items(reviews, key = { it.id }) { review ->
+                val isLiked = review.id in likedReviewIds
                 CommunityReviewCard(
                     review = review,
-                    onLike = { onLikeReview(review.id) }
+                    isLiked = isLiked,
+                    onLike = {
+                        if (!isLiked) {
+                            likedReviewIds = likedReviewIds + review.id
+                            onLikeReview(review.id)
+                        }
+                    },
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(220),
+                        fadeOutSpec = tween(180),
+                        placementSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )
                 )
             }
         }
@@ -519,6 +572,14 @@ fun ReviewsScreen(
 private fun StarDistributionRow(star: Int, count: Int, total: Int) {
     val glass = LocalNovaGlassColors.current
     val frac = if (total > 0) count.toFloat() / total.toFloat() else 0f
+    val animatedFrac by animateFloatAsState(
+        targetValue = frac.coerceIn(0f, 1f),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "star_bar_$star"
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -539,7 +600,7 @@ private fun StarDistributionRow(star: Int, count: Int, total: Int) {
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(frac)
+                    .fillMaxWidth(animatedFrac)
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp))
                     .background(
@@ -561,17 +622,25 @@ private fun StarDistributionRow(star: Int, count: Int, total: Int) {
 @Composable
 private fun CommunityReviewCard(
     review: ReviewEntity,
-    onLike: () -> Unit
+    isLiked: Boolean,
+    onLike: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val glass = LocalNovaGlassColors.current
     val sakugaVfx = LocalSakugaVfx.current
+    val scope = rememberCoroutineScope()
     var likeCenter by remember { mutableStateOf(Offset.Zero) }
-    var hasLikedLocally by remember { mutableStateOf(false) }
+    val heartScale = remember { Animatable(1f) }
+    val heartTint by animateColorAsState(
+        targetValue = if (isLiked) Color(0xFFFF5FA8) else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(200),
+        label = "review_heart_tint"
+    )
 
     LiquidGlassSurface(
         shape = RoundedCornerShape(20.dp),
         accentBorder = review.isOwnReview,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("review_card_${review.id}")
     ) {
@@ -655,17 +724,19 @@ private fun CommunityReviewCard(
                 }
             }
 
+            if (review.comment.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = review.comment,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
 
-            Text(
-                text = review.comment,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Like / Helpful interaction
+            // Like / Helpful interaction (Room count is source of truth — zero double-count)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End,
@@ -678,23 +749,34 @@ private fun CommunityReviewCard(
                         .background(glass.glassSurfaceStrong)
                         .onGloballyPositioned { likeCenter = it.boundsInRoot().center }
                         .clickable {
-                            if (!hasLikedLocally) {
-                                hasLikedLocally = true
+                            if (!isLiked) {
                                 sakugaVfx?.triggerMicroSpark(likeCenter)
+                                scope.launch {
+                                    heartScale.snapTo(1.38f)
+                                    heartScale.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMedium
+                                        )
+                                    )
+                                }
                                 onLike()
                             }
                         }
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Icon(
-                        imageVector = if (hasLikedLocally) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = "Helpful",
-                        tint = if (hasLikedLocally) Color(0xFFFF5FA8) else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
+                        tint = heartTint,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .scale(heartScale.value)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "${review.likesCount + if (hasLikedLocally) 1 else 0}",
+                        text = "${review.likesCount}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

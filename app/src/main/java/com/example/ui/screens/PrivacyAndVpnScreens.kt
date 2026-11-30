@@ -6,9 +6,17 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -302,7 +310,16 @@ fun AdBlockDashboardScreen(
                 items(rules, key = { it.id }) { rule ->
                     LiquidGlassSurface(
                         shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem(
+                                fadeInSpec = tween(180),
+                                fadeOutSpec = tween(160),
+                                placementSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            )
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -388,18 +405,30 @@ fun AdBlockDashboardScreen(
 
 @Composable
 private fun StatPillBox(label: String, value: String, modifier: Modifier = Modifier) {
-    LiquidGlassSurface(shape = RoundedCornerShape(16.dp), modifier = modifier) {
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.animateContentSize()
+    ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 10.dp, horizontal = 8.dp)
         ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineMedium,
-                color = LocalNovaGlassColors.current.accentStart
-            )
+            AnimatedContent(
+                targetState = value,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.92f))
+                        .togetherWith(fadeOut(tween(140)) + scaleOut(targetScale = 0.96f))
+                },
+                label = "stat_pill_$label"
+            ) { v ->
+                Text(
+                    text = v,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = LocalNovaGlassColors.current.accentStart
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,

@@ -39,6 +39,7 @@ import com.example.engine.UrlResolver
 import com.example.engine.WebAppInstaller
 import com.example.notifications.NovaNotificationHelper
 import com.example.notifications.NovaNotificationSound
+import com.example.ui.components.NovaHomeAdConfig
 import com.example.ui.theme.AppThemeMode
 import com.example.vpn.NovaVpnService
 import com.example.vpn.VpnConnectionStatus
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -246,6 +248,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _homeAdBannerDismissed = MutableStateFlow(false)
     val homeAdBannerDismissed: StateFlow<Boolean> = _homeAdBannerDismissed.asStateFlow()
 
+    private val _activeUpdateDownloadUrl = MutableStateFlow<String?>(null)
+    val updateDownloadEntity: StateFlow<DownloadEntity?> = combine(
+        downloads,
+        _activeUpdateDownloadUrl
+    ) { list, targetUrl ->
+        if (targetUrl.isNullOrBlank()) null
+        else list.firstOrNull { it.url == targetUrl }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = null
+    )
+
     private val _activeDownloadBannerId = MutableStateFlow<Long?>(null)
     private val _downloadBannerDismissed = MutableStateFlow(false)
     val activeDownloadBanner: StateFlow<DownloadEntity?> = combine(
@@ -351,6 +366,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 val targetUrl = autoInstallUpdateUrl
                 if (targetUrl != null && finished.url == targetUrl) {
                     autoInstallUpdateUrl = null
+                    _activeUpdateDownloadUrl.value = null
+                    _availableAppUpdate.value = null
                     openDownloadedFile(finished)
                 }
             }
@@ -696,6 +713,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
      * Prevents accidental duplicate triggers within 250ms for identical inputs.
      */
     fun navigateActiveTab(rawInput: String) {
+        if (NovaHomeAdConfig.isAdFreeUnlockQuery(rawInput)) {
+            viewModelScope.launch { repository.setAdsDisabledForever(true) }
+            _homeAdBannerDismissed.value = true
+            _activeOverlay.value = BrowserOverlay.None
+            _findInPage.value = FindInPageState()
+            _barsHiddenByScroll.value = false
+            emitMessage("Ad-free mode activated forever")
+            return
+        }
         val currentSettings = settings.value
         val resolved = UrlResolver.resolveInput(
             rawInput = rawInput,
@@ -1717,8 +1743,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 @Suppress("DEPRECATION")
                 ctx.packageManager.getPackageInfo(ctx.packageName, 0)
             }
-            info.versionName ?: "1.0.8"
-        }.getOrDefault("1.0.8")
+            info.versionName ?: "1.0.9"
+        }.getOrDefault("1.0.9")
     }
 
     fun checkForAppUpdates(silent: Boolean = false) {
@@ -1748,12 +1774,35 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun dismissAvailableUpdate() {
         dismissedUpdateTagThisSession = _availableAppUpdate.value?.releaseTag
+        _activeUpdateDownloadUrl.value = null
+        autoInstallUpdateUrl = null
         _availableAppUpdate.value = null
     }
 
     fun startAppUpdateInstall(info: AppUpdateInfo) {
-        _availableAppUpdate.value = null
+        val alreadyCompleted = downloads.value.firstOrNull {
+            it.url == info.apkDownloadUrl &&
+                it.downloadStatus == DownloadStatus.COMPLETED &&
+                File(it.filePath).exists()
+        }
+        if (alreadyCompleted != null) {
+            _activeUpdateDownloadUrl.value = null
+            autoInstallUpdateUrl = null
+            _availableAppUpdate.value = null
+            openDownloadedFile(alreadyCompleted)
+            return
+        }
+        val alreadyActive = downloads.value.firstOrNull {
+            it.url == info.apkDownloadUrl &&
+                (it.downloadStatus == DownloadStatus.DOWNLOADING ||
+                    it.downloadStatus == DownloadStatus.QUEUED)
+        }
         autoInstallUpdateUrl = info.apkDownloadUrl
+        _activeUpdateDownloadUrl.value = info.apkDownloadUrl
+        if (alreadyActive != null) {
+            emitMessage("Downloading update ${alreadyActive.fileName}...")
+            return
+        }
         downloadManager.startDownload(
             url = info.apkDownloadUrl,
             mimeType = "application/vnd.android.package-archive",

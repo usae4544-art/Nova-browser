@@ -55,7 +55,8 @@ data class BrowserSettings(
     val vpnNetShieldEnabled: Boolean = true,
     val vpnDohEnabled: Boolean = true,
     val downloadFolderName: String = "NovaBrowser",
-    val downloadTreeUri: String = ""
+    val downloadTreeUri: String = "",
+    val adsDisabledForever: Boolean = false
 )
 
 class BrowserPreferences(private val context: Context) {
@@ -90,6 +91,7 @@ class BrowserPreferences(private val context: Context) {
         val VPN_DOH = booleanPreferencesKey("vpn_doh_enabled")
         val DOWNLOAD_FOLDER_NAME = stringPreferencesKey("download_folder_name")
         val DOWNLOAD_TREE_URI = stringPreferencesKey("download_tree_uri")
+        val ADS_DISABLED_FOREVER = booleanPreferencesKey("ads_disabled_forever")
     }
 
     val settingsFlow: Flow<BrowserSettings> = context.novaDataStore.data.map { prefs ->
@@ -126,7 +128,8 @@ class BrowserPreferences(private val context: Context) {
             vpnNetShieldEnabled = prefs[Keys.VPN_NETSHIELD] ?: true,
             vpnDohEnabled = prefs[Keys.VPN_DOH] ?: true,
             downloadFolderName = prefs[Keys.DOWNLOAD_FOLDER_NAME]?.ifBlank { null } ?: "NovaBrowser",
-            downloadTreeUri = prefs[Keys.DOWNLOAD_TREE_URI] ?: ""
+            downloadTreeUri = prefs[Keys.DOWNLOAD_TREE_URI] ?: "",
+            adsDisabledForever = prefs[Keys.ADS_DISABLED_FOREVER] ?: false
         )
     }
 
@@ -247,5 +250,9 @@ class BrowserPreferences(private val context: Context) {
             it[Keys.DOWNLOAD_FOLDER_NAME] = folderName.ifBlank { "NovaBrowser" }
             it[Keys.DOWNLOAD_TREE_URI] = treeUri
         }
+    }
+
+    suspend fun setAdsDisabledForever(disabled: Boolean) {
+        context.novaDataStore.edit { it[Keys.ADS_DISABLED_FOREVER] = disabled }
     }
 }

@@ -91,11 +91,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.local.DownloadEntity
+import com.example.data.local.DownloadStatus
+import com.example.downloads.NovaDownloadManager
 import com.example.engine.AppUpdateInfo
 import com.example.engine.SiteCertificateSummary
 import com.example.notifications.NovaNotificationSound
 import com.example.ui.components.GlassPillChip
 import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.LiquidProgressBar
 import com.example.ui.components.LocalSakugaVfx
 import com.example.ui.components.NovaWallpaperBackground
 import com.example.ui.components.consumeAllTouches
@@ -934,6 +938,7 @@ fun SiteSecurityInspectorDialog(
 @Composable
 fun AppUpdateLiquidGlassDialog(
     updateInfo: AppUpdateInfo,
+    updateDownload: DownloadEntity? = null,
     onUpdateNow: () -> Unit,
     onLater: () -> Unit,
     onOpenReleasePage: () -> Unit
@@ -943,6 +948,9 @@ fun AppUpdateLiquidGlassDialog(
     var badgeCenter by remember { mutableStateOf(Offset.Zero) }
     var updateBtnCenter by remember { mutableStateOf(Offset.Zero) }
     var updateBtnWidth by remember { mutableStateOf(0f) }
+    val status = updateDownload?.downloadStatus
+    val isDownloading = status == DownloadStatus.DOWNLOADING || status == DownloadStatus.QUEUED
+    val isFailed = status == DownloadStatus.FAILED
 
     val pulse = rememberInfiniteTransition(label = "update_badge_pulse")
     val haloScale by pulse.animateFloat(
@@ -1084,7 +1092,41 @@ fun AppUpdateLiquidGlassDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            AnimatedVisibility(visible = isDownloading || isFailed) {
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        if (isFailed) {
+                            Text(
+                                text = updateDownload?.errorMessage ?: "Download failed. Tap Retry Update.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CoralDanger
+                            )
+                        } else {
+                            val pct = ((updateDownload?.progressFraction ?: 0f) * 100).toInt()
+                            val downloadedText = NovaDownloadManager.formatBytes(updateDownload?.downloadedBytes ?: 0L)
+                            val totalText = if ((updateDownload?.totalBytes ?: -1L) > 0L) {
+                                " / ${NovaDownloadManager.formatBytes(updateDownload?.totalBytes ?: 0L)}"
+                            } else {
+                                ""
+                            }
+                            Text(
+                                text = "Downloading APK... $pct% ($downloadedText$totalText)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = glass.accentStart
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LiquidProgressBar(progress = updateDownload?.progressFraction ?: 0f)
+                        }
+                    }
+                }
+            }
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1098,10 +1140,11 @@ fun AppUpdateLiquidGlassDialog(
                         .height(46.dp)
                         .testTag("app_update_later_button")
                 ) {
-                    Text("Later")
+                    Text(if (isDownloading) "Hide" else "Later")
                 }
 
                 Button(
+                    enabled = !isDownloading,
                     onClick = {
                         sakugaVfx?.triggerImpactBurst(updateBtnCenter, updateBtnWidth)
                         onUpdateNow()
@@ -1120,7 +1163,13 @@ fun AppUpdateLiquidGlassDialog(
                 ) {
                     Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Update Now")
+                    Text(
+                        when {
+                            isDownloading -> "Updating..."
+                            isFailed -> "Retry Update"
+                            else -> "Update Now"
+                        }
+                    )
                 }
             }
 

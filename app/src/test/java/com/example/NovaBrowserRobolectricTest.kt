@@ -283,6 +283,13 @@ class NovaBrowserRobolectricTest {
         assertFalse(vm.homeAdBannerDismissed.value)
         vm.dismissHomeAdBanner()
         assertTrue(vm.homeAdBannerDismissed.value)
+
+        // Secret code shivansh10120 disables ads permanently and keeps user on Home
+        assertFalse(vm.settings.value.adsDisabledForever)
+        vm.navigateActiveTab("shivansh10120")
+        waitUntil(timeoutMs = 3000L) { vm.settings.value.adsDisabledForever }
+        assertTrue(vm.settings.value.adsDisabledForever)
+        assertTrue(vm.activeTab.value.isHome)
     }
 
     private fun waitUntil(timeoutMs: Long = 2000L, predicate: () -> Boolean) {

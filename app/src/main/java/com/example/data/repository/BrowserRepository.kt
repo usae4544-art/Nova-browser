@@ -417,4 +417,6 @@ class BrowserRepository(
     suspend fun setVpnDohEnabled(enabled: Boolean) = preferences.setVpnDohEnabled(enabled)
     suspend fun setDownloadFolder(folderName: String, treeUri: String) =
         preferences.setDownloadFolder(folderName, treeUri)
+    suspend fun setAdsDisabledForever(disabled: Boolean) =
+        preferences.setAdsDisabledForever(disabled)
 }

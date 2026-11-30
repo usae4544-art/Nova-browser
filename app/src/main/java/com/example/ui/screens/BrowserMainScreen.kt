@@ -154,6 +154,7 @@ fun BrowserMainScreen(
     hasOverlayOpen: Boolean = false,
     hideWebContent: Boolean = false,
     homeAdController: NovaHomeAdController? = null,
+    nativeAdController: NovaHomeAdController? = null,
     homeAdDismissed: Boolean = false,
     onDismissHomeAd: () -> Unit = {},
     onNavigate: (String) -> Unit,
@@ -349,7 +350,9 @@ fun BrowserMainScreen(
                         onOpenReviews = onOpenReviews,
                         onOpenAccount = onOpenAccount,
                         homeAdController = homeAdController,
+                        nativeAdController = nativeAdController,
                         homeAdDismissed = homeAdDismissed,
+                        adsDisabledForever = settings.adsDisabledForever,
                         onDismissHomeAd = onDismissHomeAd
                     )
                 }
