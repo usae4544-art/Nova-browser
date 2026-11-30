@@ -152,14 +152,21 @@ class NovaBrowserRobolectricTest {
         )
         vm.dismissIncognitoPinChallenge()
 
-        // handleSystemBack() on NOVA Home never exposes a locked incognito tab from visit history
+        // handleSystemBack() on NOVA Home skips locked incognito tab and returns to previous normal tab
         vm.goHome(forceNovaHome = true)
-        assertFalse(vm.handleSystemBack())
+        assertTrue(vm.handleSystemBack())
+        assertEquals(secondTabId, vm.activeTab.value.id)
         assertFalse(vm.activeTab.value.isIncognito)
 
         // Close second tab (never falls back into locked incognito tab when normal tab exists)
         vm.closeTab(secondTabId)
         assertEquals(2, vm.tabs.value.size)
+        assertEquals(firstTabId, vm.activeTab.value.id)
+        assertFalse(vm.activeTab.value.isIncognito)
+
+        // With only firstTab (Home) + locked incognitoTab open, handleSystemBack() does not enter locked incognito
+        vm.goHome(forceNovaHome = true)
+        assertFalse(vm.handleSystemBack())
         assertFalse(vm.activeTab.value.isIncognito)
 
         // Overlay state transitions
@@ -178,8 +185,9 @@ class NovaBrowserRobolectricTest {
         assertFalse(vm.incognitoUnlocked.value)
 
         // PIN lock verification challenge for disabling & changing PIN
+        val oldHash = vm.settings.value.incognitoPinHash
         vm.setupIncognitoPin("Nova@2026")
-        waitUntil { vm.settings.value.incognitoLockEnabled }
+        waitUntil { vm.settings.value.incognitoLockEnabled && vm.settings.value.incognitoPinHash != oldHash }
         assertFalse(vm.incognitoUnlocked.value)
         vm.requestChangeIncognitoPin()
         assertEquals(
@@ -191,8 +199,13 @@ class NovaBrowserRobolectricTest {
             IncognitoVaultPurpose.SETUP_INCOGNITO_PIN,
             vm.incognitoPinChallenge.value?.purpose
         )
+        val novaHash = vm.settings.value.incognitoPinHash
         vm.submitIncognitoPin("2580")
-        waitUntil { !vm.settings.value.incognitoLockEnabled || vm.incognitoPinChallenge.value == null }
+        waitUntil {
+            vm.incognitoPinChallenge.value == null &&
+                vm.settings.value.incognitoLockEnabled &&
+                vm.settings.value.incognitoPinHash != novaHash
+        }
         vm.requestDisableIncognitoPin()
         assertEquals(
             IncognitoVaultPurpose.DISABLE_INCOGNITO_PIN,
