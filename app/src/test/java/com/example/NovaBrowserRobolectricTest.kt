@@ -279,6 +279,10 @@ class NovaBrowserRobolectricTest {
             vm.settings.value.downloadFolderName == NovaDownloadManager.DEFAULT_DOWNLOAD_FOLDER
         }
         assertEquals(NovaDownloadManager.DEFAULT_DOWNLOAD_FOLDER, vm.settings.value.downloadFolderName)
+
+        assertFalse(vm.homeAdBannerDismissed.value)
+        vm.dismissHomeAdBanner()
+        assertTrue(vm.homeAdBannerDismissed.value)
     }
 
     private fun waitUntil(timeoutMs: Long = 2000L, predicate: () -> Boolean) {

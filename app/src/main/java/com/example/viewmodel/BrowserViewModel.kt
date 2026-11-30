@@ -243,6 +243,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _incognitoPinChallenge = MutableStateFlow<IncognitoPinChallenge?>(null)
     val incognitoPinChallenge: StateFlow<IncognitoPinChallenge?> = _incognitoPinChallenge.asStateFlow()
 
+    private val _homeAdBannerDismissed = MutableStateFlow(false)
+    val homeAdBannerDismissed: StateFlow<Boolean> = _homeAdBannerDismissed.asStateFlow()
+
     private val _activeDownloadBannerId = MutableStateFlow<Long?>(null)
     private val _downloadBannerDismissed = MutableStateFlow(false)
     val activeDownloadBanner: StateFlow<DownloadEntity?> = combine(
@@ -650,6 +653,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun dismissDownloadBanner() {
         _downloadBannerDismissed.value = true
+    }
+
+    fun dismissHomeAdBanner() {
+        _homeAdBannerDismissed.value = true
     }
 
     fun getActiveSiteCertificateSummary(): SiteCertificateSummary {
@@ -1710,8 +1717,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 @Suppress("DEPRECATION")
                 ctx.packageManager.getPackageInfo(ctx.packageName, 0)
             }
-            info.versionName ?: "1.0.7"
-        }.getOrDefault("1.0.7")
+            info.versionName ?: "1.0.8"
+        }.getOrDefault("1.0.8")
     }
 
     fun checkForAppUpdates(silent: Boolean = false) {

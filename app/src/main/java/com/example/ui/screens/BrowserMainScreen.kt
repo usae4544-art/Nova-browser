@@ -98,6 +98,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import com.example.ui.components.NovaHomeAdController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -152,6 +153,9 @@ fun BrowserMainScreen(
     webViewManager: TabWebViewManager,
     hasOverlayOpen: Boolean = false,
     hideWebContent: Boolean = false,
+    homeAdController: NovaHomeAdController? = null,
+    homeAdDismissed: Boolean = false,
+    onDismissHomeAd: () -> Unit = {},
     onNavigate: (String) -> Unit,
     onBack: () -> Unit,
     onHome: () -> Unit,
@@ -343,7 +347,10 @@ fun BrowserMainScreen(
                         onOpenHistory = onOpenHistory,
                         onOpenNotes = onOpenNotes,
                         onOpenReviews = onOpenReviews,
-                        onOpenAccount = onOpenAccount
+                        onOpenAccount = onOpenAccount,
+                        homeAdController = homeAdController,
+                        homeAdDismissed = homeAdDismissed,
+                        onDismissHomeAd = onDismissHomeAd
                     )
                 }
             } else {

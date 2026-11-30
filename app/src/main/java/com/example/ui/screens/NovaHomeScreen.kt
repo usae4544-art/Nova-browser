@@ -109,6 +109,8 @@ import com.example.ui.components.GlassPillChip
 import com.example.ui.components.IphoneLiquidGlassPill
 import com.example.ui.components.LiquidEdgeBlurLazyRow
 import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.NovaHomeAdController
+import com.example.ui.components.NovaHomeSponsoredBanner
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.IncognitoAccent
@@ -142,7 +144,10 @@ fun NovaHomeScreen(
     onOpenHistory: () -> Unit,
     onOpenNotes: () -> Unit,
     onOpenReviews: () -> Unit = {},
-    onOpenAccount: () -> Unit = {}
+    onOpenAccount: () -> Unit = {},
+    homeAdController: NovaHomeAdController? = null,
+    homeAdDismissed: Boolean = false,
+    onDismissHomeAd: () -> Unit = {}
 ) {
     val glass = LocalNovaGlassColors.current
     val scrollState = rememberScrollState()
@@ -650,6 +655,17 @@ fun NovaHomeScreen(
                         }
                     }
                 }
+            }
+
+            if (!isIncognito && homeAdController != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                NovaHomeSponsoredBanner(
+                    controller = homeAdController,
+                    isIncognito = false,
+                    isDismissed = homeAdDismissed,
+                    onDismiss = onDismissHomeAd,
+                    onAdClick = onNavigate
+                )
             }
             }
         }

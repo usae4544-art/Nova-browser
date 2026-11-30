@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +52,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.engine.BiometricHelper
 import com.example.engine.UrlResolver
@@ -59,6 +63,7 @@ import com.example.notifications.NovaNotificationHelper
 import com.example.notifications.NovaNotificationSound
 import com.example.ui.components.LiquidGlassFloatingToast
 import com.example.ui.components.LocalSakugaVfx
+import com.example.ui.components.NovaHomeAdController
 import com.example.ui.components.SakugaVfxCanvasOverlay
 import com.example.ui.components.consumeAllTouches
 import com.example.ui.components.rememberSakugaVfxController
@@ -187,6 +192,23 @@ fun NovaBrowserApp(
     val availableAppUpdate by viewModel.availableAppUpdate.collectAsStateWithLifecycle()
     val isCheckingForUpdates by viewModel.isCheckingForUpdates.collectAsStateWithLifecycle()
     val pendingSignatureConflict by viewModel.pendingSignatureConflict.collectAsStateWithLifecycle()
+    val homeAdDismissed by viewModel.homeAdBannerDismissed.collectAsStateWithLifecycle()
+    val homeAdController = remember { NovaHomeAdController() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, homeAdController) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> homeAdController.onResume()
+                Lifecycle.Event.ON_PAUSE -> homeAdController.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            homeAdController.destroy()
+        }
+    }
     val biometricAvailable = remember(context) { BiometricHelper.isBiometricAvailable(context) }
 
     var activeToastMessage by remember { mutableStateOf<String?>(null) }
@@ -354,6 +376,9 @@ fun NovaBrowserApp(
                     pendingSignatureConflict != null ||
                     availableAppUpdate != null,
                 hideWebContent = isIncognitoVaultLocked && activeTab.isIncognito,
+                homeAdController = homeAdController,
+                homeAdDismissed = homeAdDismissed,
+                onDismissHomeAd = viewModel::dismissHomeAdBanner,
                 onNavigate = viewModel::navigateActiveTab,
                 onBack = viewModel::goBack,
                 onHome = { viewModel.goHome() },

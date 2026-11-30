@@ -17,6 +17,7 @@ import com.example.engine.SecurityUtils
 import com.example.engine.TabWebViewManager
 import com.example.engine.UrlResolver
 import com.example.notifications.NovaNotificationSound
+import com.example.ui.components.NovaHomeAdConfig
 import com.example.ui.components.SakugaPalette
 import com.example.ui.components.SakugaTypewriterTracker
 import com.example.ui.components.SakugaVfxController
@@ -511,5 +512,26 @@ class NovaBrowserUnitTest {
             NovaDownloadManager.extractFolderNameFromDocId("primary:")
         )
         assertNull(NovaDownloadManager.extractFolderNameFromDocId(null))
+    }
+
+    @Test
+    fun `home ad banner config embeds exact adsterra key, blocks incognito, and requires gesture on clicks`() {
+        assertEquals("32581614", NovaHomeAdConfig.ADSTERRA_SITE_ID)
+        assertEquals("c57f7c3f38a024383985138b047e4a9c", NovaHomeAdConfig.ADSTERRA_UNIT_KEY)
+        val html = NovaHomeAdConfig.buildBannerHtml()
+        assertTrue(html.contains("'key' : 'c57f7c3f38a024383985138b047e4a9c'"))
+        assertTrue(html.contains("'height' : 50"))
+        assertTrue(html.contains("'width' : 320"))
+        assertTrue(html.contains("https://bicea.org/22/c57f7c3f38a024383985138b047e4a9c"))
+
+        assertFalse(NovaHomeAdConfig.shouldShowBanner(isIncognito = true, isDismissed = false, isReady = true))
+        assertFalse(NovaHomeAdConfig.shouldShowBanner(isIncognito = false, isDismissed = true, isReady = true))
+        assertFalse(NovaHomeAdConfig.shouldShowBanner(isIncognito = false, isDismissed = false, isReady = false))
+        assertTrue(NovaHomeAdConfig.shouldShowBanner(isIncognito = false, isDismissed = false, isReady = true))
+
+        assertFalse(NovaHomeAdConfig.isAllowedAdClick("https://example.com", hasGesture = false))
+        assertFalse(NovaHomeAdConfig.isAllowedAdClick("intent://evil/#Intent;end", hasGesture = true))
+        assertFalse(NovaHomeAdConfig.isAllowedAdClick("javascript:alert(1)", hasGesture = true))
+        assertTrue(NovaHomeAdConfig.isAllowedAdClick("https://example.com/offer", hasGesture = true))
     }
 }
