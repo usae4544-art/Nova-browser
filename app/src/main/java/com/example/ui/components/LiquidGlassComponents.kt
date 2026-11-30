@@ -83,6 +83,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -103,6 +104,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -115,17 +117,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.LocalNovaGlassColors
 import com.example.ui.theme.MintSecure
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
  * Prevents taps, long-presses, and drags on overlays from leaking through to
@@ -156,16 +156,6 @@ fun NovaWallpaperBackground(
         animationSpec = tween(durationMillis = 220),
         label = "wallpaper_backdrop_blur"
     )
-    val infinite = rememberInfiniteTransition(label = "liquid_aurora_bg")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 16000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "aurora_phase"
-    )
 
     val blurModifier = if (animatedBlur > 0.5.dp) {
         Modifier.blur(radius = animatedBlur, edgeTreatment = BlurredEdgeTreatment.Rectangle)
@@ -186,68 +176,64 @@ fun NovaWallpaperBackground(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+            val scrimBrush = remember(glass.isIncognito) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = 0.24f),
+                        Color.Black.copy(alpha = 0.12f),
+                        Color.Black.copy(alpha = 0.34f)
+                    )
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.background.copy(alpha = 0.44f),
-                                MaterialTheme.colorScheme.background.copy(alpha = 0.24f),
-                                MaterialTheme.colorScheme.background.copy(alpha = 0.58f)
-                            )
-                        )
-                    )
+                    .background(scrimBrush)
             )
         } else {
+            val lightBgBrush = remember {
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFFC0CEE6),
+                        Color(0xFFCCC8E3),
+                        Color(0xFFB8D2E8),
+                        Color(0xFFC5D0E6)
+                    )
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                Color(0xFFC0CEE6),
-                                Color(0xFFCCC8E3),
-                                Color(0xFFB8D2E8),
-                                Color(0xFFC5D0E6)
-                            )
-                        )
-                    )
+                    .background(lightBgBrush)
             )
         }
 
-        // Soft drifting translucent aurora light orbs for subtle fluid depth
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val orb1 = Offset(
-                x = w * (0.25f + 0.14f * cos(phase)),
-                y = h * (0.22f + 0.08f * sin(phase))
-            )
-            val orb2 = Offset(
-                x = w * (0.78f + 0.12f * sin(phase * 0.85f)),
-                y = h * (0.62f + 0.10f * cos(phase * 0.85f))
-            )
-            val orbAlpha = if (glass.isDark) 0.16f else 0.14f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(glass.accentStart.copy(alpha = orbAlpha), Color.Transparent),
-                    center = orb1,
-                    radius = w * 0.65f
-                ),
-                radius = w * 0.65f,
-                center = orb1
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(glass.accentEnd.copy(alpha = orbAlpha * 0.9f), Color.Transparent),
-                    center = orb2,
-                    radius = w * 0.60f
-                ),
-                radius = w * 0.60f,
-                center = orb2
-            )
-        }
+        // Cached ambient aurora light orbs (zero per-frame allocations / zero idle GPU churn)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val orb1 = Offset(x = w * 0.28f, y = h * 0.23f)
+                    val orb2 = Offset(x = w * 0.78f, y = h * 0.64f)
+                    val orbAlpha = if (glass.isDark) 0.16f else 0.14f
+                    val brush1 = Brush.radialGradient(
+                        colors = listOf(glass.accentStart.copy(alpha = orbAlpha), Color.Transparent),
+                        center = orb1,
+                        radius = (w * 0.65f).coerceAtLeast(1f)
+                    )
+                    val brush2 = Brush.radialGradient(
+                        colors = listOf(glass.accentEnd.copy(alpha = orbAlpha * 0.9f), Color.Transparent),
+                        center = orb2,
+                        radius = (w * 0.60f).coerceAtLeast(1f)
+                    )
+                    onDrawBehind {
+                        drawCircle(brush = brush1, radius = w * 0.65f, center = orb1)
+                        drawCircle(brush = brush2, radius = w * 0.60f, center = orb2)
+                    }
+                }
+        )
     }
 }
 
@@ -265,24 +251,34 @@ fun LiquidGlassSurface(
 ) {
     val glass = LocalNovaGlassColors.current
     val baseFill = if (strong) glass.glassSurfaceStrong else glass.glassSurface
-    val fillBrush = Brush.verticalGradient(
-        colors = listOf(
-            baseFill.copy(alpha = (baseFill.alpha * 1.02f).coerceAtMost(0.98f)),
-            baseFill.copy(alpha = (baseFill.alpha * (if (strong) 0.96f else 0.92f)).coerceAtLeast(0.55f))
-        )
-    )
-    val shimmerDrift = 0.42f
-
-    val borderBrush = if (accentBorder) {
-        Brush.linearGradient(
-            listOf(
-                glass.accentStart.copy(alpha = 0.56f),
-                Color.White.copy(alpha = if (glass.isDark) 0.24f else 0.48f),
-                glass.accentEnd.copy(alpha = 0.46f)
+    val fillBrush = remember(baseFill, strong) {
+        Brush.verticalGradient(
+            colors = listOf(
+                baseFill.copy(alpha = (baseFill.alpha * 1.02f).coerceAtMost(0.98f)),
+                baseFill.copy(alpha = (baseFill.alpha * (if (strong) 0.96f else 0.92f)).coerceAtLeast(0.55f))
             )
         )
-    } else {
-        Brush.verticalGradient(listOf(glass.glassBorderTop, glass.glassBorderBottom))
+    }
+
+    val borderBrush = remember(
+        accentBorder,
+        glass.isDark,
+        glass.accentStart,
+        glass.accentEnd,
+        glass.glassBorderTop,
+        glass.glassBorderBottom
+    ) {
+        if (accentBorder) {
+            Brush.linearGradient(
+                listOf(
+                    glass.accentStart.copy(alpha = 0.56f),
+                    Color.White.copy(alpha = if (glass.isDark) 0.24f else 0.48f),
+                    glass.accentEnd.copy(alpha = 0.46f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(listOf(glass.glassBorderTop, glass.glassBorderBottom))
+        }
     }
 
     Box(
@@ -295,36 +291,37 @@ fun LiquidGlassSurface(
             )
             .clip(shape)
             .background(fillBrush)
-            .drawWithContent {
-                // Draw subtle dome specular & sheen behind foreground text so content contrast stays crisp
+            .drawWithCache {
                 val w = size.width
                 val h = size.height
-                drawRect(
-                    brush = Brush.verticalGradient(
+                val topSpecularBrush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (glass.isDark) 0.08f else 0.12f),
+                        Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = (h * 0.28f).coerceAtLeast(12f)
+                )
+                val strongSheenBrush = if (strong && w > 0f && h > 0f) {
+                    val bandX = 0.42f * w
+                    Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = if (glass.isDark) 0.08f else 0.12f),
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (glass.isDark) 0.055f else 0.065f),
+                            glass.accentStart.copy(alpha = if (glass.isDark) 0.05f else 0.045f),
                             Color.Transparent
                         ),
-                        startY = 0f,
-                        endY = (h * 0.28f).coerceAtLeast(12f)
+                        start = Offset(bandX - w * 0.35f, 0f),
+                        end = Offset(bandX + w * 0.35f, h * 0.85f)
                     )
-                )
-                if (strong && w > 0f && h > 0f) {
-                    val bandX = shimmerDrift * w
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.White.copy(alpha = if (glass.isDark) 0.055f else 0.065f),
-                                glass.accentStart.copy(alpha = if (glass.isDark) 0.05f else 0.045f),
-                                Color.Transparent
-                            ),
-                            start = Offset(bandX - w * 0.35f, 0f),
-                            end = Offset(bandX + w * 0.35f, h * 0.85f)
-                        )
-                    )
+                } else null
+                onDrawWithContent {
+                    drawRect(brush = topSpecularBrush)
+                    if (strongSheenBrush != null) {
+                        drawRect(brush = strongSheenBrush)
+                    }
+                    drawContent()
                 }
-                drawContent()
             }
             .border(
                 width = 0.95.dp,
@@ -384,33 +381,6 @@ fun IphoneLiquidGlassPill(
     val glass = LocalNovaGlassColors.current
     val pillShape = RoundedCornerShape(50)
 
-    // Run gentle shimmer loop ONLY on emphasized capsules so idle toolbars stay at 0% GPU redraw
-    val rimShift: Float
-    val sheenPhase: Float
-    if (accentGlow) {
-        val infinite = rememberInfiniteTransition(label = "liquid_rim_flow")
-        rimShift = infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 6200, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "rim_shift"
-        ).value
-        sheenPhase = infinite.animateFloat(
-            initialValue = -0.35f,
-            targetValue = 1.35f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 4800, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "pill_sheen_phase"
-        ).value
-    } else {
-        rimShift = 0.35f
-        sheenPhase = 0.48f
-    }
     val agslShader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching { RuntimeShader(LIQUID_GLASS_AGSL_SHADER) }.getOrNull()
@@ -419,57 +389,92 @@ fun IphoneLiquidGlassPill(
         }
     }
 
-    val glassBodyBrush = if (glass.isDark) {
-        if (glass.isIncognito) {
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFF1E1338).copy(alpha = if (accentGlow) 0.94f else 0.89f),
-                    Color(0xFF120B24).copy(alpha = if (accentGlow) 0.96f else 0.92f)
+    val glassBodyBrush = remember(glass.isDark, glass.isIncognito, accentGlow) {
+        if (glass.isDark) {
+            if (glass.isIncognito) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF1E1338).copy(alpha = if (accentGlow) 0.94f else 0.89f),
+                        Color(0xFF120B24).copy(alpha = if (accentGlow) 0.96f else 0.92f)
+                    )
                 )
-            )
+            } else {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF131D40).copy(alpha = if (accentGlow) 0.93f else 0.88f),
+                        Color(0xFF0A1026).copy(alpha = if (accentGlow) 0.96f else 0.92f)
+                    )
+                )
+            }
         } else {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFF131D40).copy(alpha = if (accentGlow) 0.93f else 0.88f),
-                    Color(0xFF0A1026).copy(alpha = if (accentGlow) 0.96f else 0.92f)
+                    Color(0xFFE1EAF7).copy(alpha = if (accentGlow) 0.88f else 0.84f),
+                    Color(0xFFCBD8EE).copy(alpha = if (accentGlow) 0.84f else 0.79f)
                 )
             )
         }
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFFE1EAF7).copy(alpha = if (accentGlow) 0.88f else 0.84f),
-                Color(0xFFCBD8EE).copy(alpha = if (accentGlow) 0.84f else 0.79f)
-            )
-        )
     }
 
-    val refractiveRimBrush = if (accentGlow) {
-        Brush.linearGradient(
-            colors = listOf(
-                glass.accentStart.copy(alpha = 0.44f + 0.14f * rimShift),
-                Color.White.copy(alpha = if (glass.isDark) 0.24f else 0.44f),
-                glass.accentEnd.copy(alpha = 0.42f - 0.10f * rimShift)
-            ),
-            start = Offset(0f, 0f),
-            end = Offset(600f * (0.4f + rimShift * 0.6f), 140f)
-        )
-    } else if (glass.isDark) {
-        Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.28f),
-                glass.accentStart.copy(alpha = 0.20f + 0.08f * rimShift),
-                glass.accentEnd.copy(alpha = 0.14f)
+    val refractiveRimBrush = remember(glass.isDark, accentGlow, glass.accentStart, glass.accentEnd) {
+        if (accentGlow) {
+            Brush.linearGradient(
+                colors = listOf(
+                    glass.accentStart.copy(alpha = 0.52f),
+                    Color.White.copy(alpha = if (glass.isDark) 0.24f else 0.44f),
+                    glass.accentEnd.copy(alpha = 0.36f)
+                ),
+                start = Offset(0f, 0f),
+                end = Offset(450f, 140f)
             )
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                Color(0xFFEAF0FC).copy(alpha = 0.64f),
-                Color(0xFF60A5FA).copy(alpha = 0.38f),
-                Color(0xFF6366F1).copy(alpha = 0.34f)
+        } else if (glass.isDark) {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.28f),
+                    glass.accentStart.copy(alpha = 0.23f),
+                    glass.accentEnd.copy(alpha = 0.14f)
+                )
             )
-        )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFEAF0FC).copy(alpha = 0.64f),
+                    Color(0xFF60A5FA).copy(alpha = 0.38f),
+                    Color(0xFF6366F1).copy(alpha = 0.34f)
+                )
+            )
+        }
+    }
+
+    var pillSize by remember { mutableStateOf(IntSize.Zero) }
+    val cachedRenderEffect = remember(agslShader, pillSize, glass.isDark, glass.accentStart) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            agslShader != null &&
+            pillSize.width > 0 &&
+            pillSize.height > 0
+        ) {
+            runCatching {
+                agslShader.setFloatUniform(
+                    "uResolution",
+                    pillSize.width.toFloat(),
+                    pillSize.height.toFloat()
+                )
+                agslShader.setFloatUniform("uTime", 2.4f)
+                agslShader.setFloatUniform(
+                    "uAccent",
+                    glass.accentStart.red,
+                    glass.accentStart.green,
+                    glass.accentStart.blue,
+                    1f
+                )
+                agslShader.setFloatUniform("uIsDark", if (glass.isDark) 1f else 0f)
+                RenderEffect
+                    .createRuntimeShaderEffect(agslShader, "content")
+                    .asComposeRenderEffect()
+            }.getOrNull()
+        } else {
+            null
+        }
     }
 
     Box(
@@ -487,73 +492,61 @@ fun IphoneLiquidGlassPill(
                 shape = pillShape
             )
     ) {
-        // Pure glass substrate layer: receives AGSL meniscus refraction on API 33+ without distorting text
+        // Pure glass substrate layer: receives cached AGSL meniscus refraction on API 33+ with zero per-frame redraws
         Box(
             modifier = Modifier
                 .matchParentSize()
+                .onSizeChanged { if (pillSize != it) pillSize = it }
                 .background(glassBodyBrush)
                 .graphicsLayer {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && agslShader != null) {
-                        val applied = runCatching {
-                            agslShader.setFloatUniform(
-                                "uResolution",
-                                size.width.coerceAtLeast(1f),
-                                size.height.coerceAtLeast(1f)
-                            )
-                            agslShader.setFloatUniform("uTime", (sheenPhase + 0.35f) * 3.7f)
-                            agslShader.setFloatUniform(
-                                "uAccent",
-                                glass.accentStart.red,
-                                glass.accentStart.green,
-                                glass.accentStart.blue,
-                                1f
-                            )
-                            agslShader.setFloatUniform("uIsDark", if (glass.isDark) 1f else 0f)
-                            RenderEffect
-                                .createRuntimeShaderEffect(agslShader, "content")
-                                .asComposeRenderEffect()
-                        }.getOrNull()
-                        if (applied != null) {
-                            renderEffect = applied
-                        }
+                    if (cachedRenderEffect != null) {
+                        renderEffect = cachedRenderEffect
                     }
                 }
-                .drawWithContent {
-                    drawContent()
+                .drawWithCache {
                     val w = size.width
                     val inset = 1.5.dp.toPx()
                     val radius = size.height / 2f
-                    if (w > 0f) {
-                        val cx = sheenPhase * w
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = if (glass.isDark) 0.06f else 0.07f),
-                                    glass.accentStart.copy(alpha = if (glass.isDark) 0.05f else 0.05f),
-                                    Color.Transparent
-                                ),
-                                startX = cx - w * 0.28f,
-                                endX = cx + w * 0.28f
-                            )
+                    val sheenX = if (accentGlow) 0.52f else 0.48f
+                    val sheenBrush = if (w > 0f) {
+                        val cx = sheenX * w
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = if (glass.isDark) 0.06f else 0.07f),
+                                glass.accentStart.copy(alpha = 0.05f),
+                                Color.Transparent
+                            ),
+                            startX = cx - w * 0.28f,
+                            endX = cx + w * 0.28f
+                        )
+                    } else null
+                    val strokeBrush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (glass.isDark) 0.16f else 0.22f),
+                            Color.Transparent,
+                            glass.accentStart.copy(alpha = if (glass.isDark) 0.14f else 0.16f)
+                        )
+                    )
+                    val innerSize = Size(
+                        (size.width - inset * 2).coerceAtLeast(0f),
+                        (size.height - inset * 2).coerceAtLeast(0f)
+                    )
+                    val cornerRadius = CornerRadius(radius, radius)
+                    val strokeStyle = Stroke(width = 0.85.dp.toPx())
+                    onDrawWithContent {
+                        drawContent()
+                        if (sheenBrush != null) {
+                            drawRect(brush = sheenBrush)
+                        }
+                        drawRoundRect(
+                            brush = strokeBrush,
+                            topLeft = Offset(inset, inset),
+                            size = innerSize,
+                            cornerRadius = cornerRadius,
+                            style = strokeStyle
                         )
                     }
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = if (glass.isDark) 0.16f else 0.22f),
-                                Color.Transparent,
-                                glass.accentStart.copy(alpha = if (glass.isDark) 0.14f else 0.16f)
-                            )
-                        ),
-                        topLeft = Offset(inset, inset),
-                        size = Size(
-                            (size.width - inset * 2).coerceAtLeast(0f),
-                            (size.height - inset * 2).coerceAtLeast(0f)
-                        ),
-                        cornerRadius = CornerRadius(radius, radius),
-                        style = Stroke(width = 0.85.dp.toPx())
-                    )
                 }
         )
         content()
@@ -738,13 +731,13 @@ fun LiquidProgressBar(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalNovaGlassColors.current
-    val animatedProgress by animateFloatAsState(
+    val animatedProgressState = animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "liquid_progress"
     )
     val shimmerTransition = rememberInfiniteTransition(label = "progress_shimmer")
-    val shimmerX by shimmerTransition.animateFloat(
+    val shimmerXState = shimmerTransition.animateFloat(
         initialValue = -0.3f,
         targetValue = 1.3f,
         animationSpec = infiniteRepeatable(
@@ -753,6 +746,9 @@ fun LiquidProgressBar(
         ),
         label = "shimmer_x"
     )
+    val colors = remember(glass.accentStart, glass.accentEnd) {
+        listOf(glass.accentStart, glass.accentEnd, glass.accentStart)
+    }
 
     Canvas(
         modifier = modifier
@@ -760,15 +756,12 @@ fun LiquidProgressBar(
             .height(3.dp)
             .clip(RoundedCornerShape(50))
     ) {
-        val barWidth = size.width * animatedProgress
+        val barWidth = size.width * animatedProgressState.value
         if (barWidth <= 0f) return@Canvas
+        val shimmerX = shimmerXState.value
         drawRoundRect(
             brush = Brush.horizontalGradient(
-                colors = listOf(
-                    glass.accentStart,
-                    glass.accentEnd,
-                    glass.accentStart
-                ),
+                colors = colors,
                 startX = (shimmerX - 0.5f) * size.width,
                 endX = (shimmerX + 0.5f) * size.width
             ),
@@ -1134,17 +1127,6 @@ fun LiquidGlassFloatingToast(
             else -> Icons.Rounded.CheckCircle to MintSecure
         }
 
-        val shimmer = rememberInfiniteTransition(label = "toast_liquid_shimmer")
-        val sweep by shimmer.animateFloat(
-            initialValue = -0.35f,
-            targetValue = 1.35f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "toast_shimmer_sweep"
-        )
-
         val blurMod = if (blurRadius > 0.5.dp) {
             Modifier.blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Unbounded)
         } else {
@@ -1177,21 +1159,22 @@ fun LiquidGlassFloatingToast(
         ) {
             Box(
                 modifier = Modifier
-                    .drawWithContent {
-                        drawContent()
+                    .drawWithCache {
                         val w = size.width
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = if (glass.isDark) 0.08f else 0.09f),
-                                    glass.accentStart.copy(alpha = 0.08f),
-                                    Color.Transparent
-                                ),
-                                startX = (sweep - 0.28f) * w,
-                                endX = (sweep + 0.28f) * w
-                            )
+                        val sheenBrush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = if (glass.isDark) 0.08f else 0.09f),
+                                glass.accentStart.copy(alpha = 0.08f),
+                                Color.Transparent
+                            ),
+                            startX = 0.22f * w,
+                            endX = 0.78f * w
                         )
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(brush = sheenBrush)
+                        }
                     }
                     .padding(horizontal = 16.dp, vertical = 11.dp)
             ) {

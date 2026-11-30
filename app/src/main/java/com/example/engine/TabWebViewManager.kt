@@ -1067,8 +1067,9 @@ class TabWebViewManager(
                 if (document.documentElement) {
                     document.documentElement.removeAttribute('data-nova-dark');
                 }
-                document.querySelectorAll('[data-nova-dark-surface]').forEach(function(el) {
+                document.querySelectorAll('[data-nova-dark-surface],[data-nova-dark-scanned]').forEach(function(el) {
                     el.removeAttribute('data-nova-dark-surface');
+                    el.removeAttribute('data-nova-dark-scanned');
                 });
             })();
             """.trimIndent()
@@ -1100,7 +1101,7 @@ class TabWebViewManager(
                         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
                     }
 
-                    function scanLightSurfaces() {
+                    function ensureDarkStyleAndRoot() {
                         var body = document.body;
                         var bodyLum = body ? parseRgbLum(getComputedStyle(body).backgroundColor) : null;
                         var rootLum = parseRgbLum(getComputedStyle(root).backgroundColor);
@@ -1139,36 +1140,59 @@ class TabWebViewManager(
                         if (baseLum === null || baseLum >= 0.34) {
                             root.setAttribute('data-nova-dark', '1');
                         }
+                    }
 
-                        if (!body) return;
-                        var candidates = body.querySelectorAll('div, section, article, aside, header, nav, footer, main, ul, ol, li, form, fieldset, table, td, th, pre, code, blockquote, details, summary, dialog, button, [role="dialog"], [role="menu"], [role="listbox"], [role="banner"]');
-                        var limit = Math.min(candidates.length, 600);
-                        for (var i = 0; i < limit; i++) {
-                            var el = candidates[i];
-                            if (el.hasAttribute('data-nova-dark-surface')) continue;
-                            var cs = getComputedStyle(el);
-                            var lum = parseRgbLum(cs.backgroundColor);
-                            var bgImg = cs.backgroundImage || '';
-                            var hasPhotoUrl = bgImg.indexOf('url(') !== -1;
-                            if (lum !== null && lum > 0.42 && !hasPhotoUrl) {
-                                el.setAttribute('data-nova-dark-surface', '1');
-                                root.setAttribute('data-nova-dark', '1');
-                            }
+                    function checkAndDarken(el) {
+                        if (!el || el.nodeType !== 1) return;
+                        if (el.hasAttribute('data-nova-dark-scanned') || el.hasAttribute('data-nova-dark-surface')) return;
+                        el.setAttribute('data-nova-dark-scanned', '1');
+                        var cs = getComputedStyle(el);
+                        var lum = parseRgbLum(cs.backgroundColor);
+                        var bgImg = cs.backgroundImage || '';
+                        if (lum !== null && lum > 0.42 && bgImg.indexOf('url(') === -1) {
+                            el.setAttribute('data-nova-dark-surface', '1');
+                            root.setAttribute('data-nova-dark', '1');
                         }
                     }
 
-                    scanLightSurfaces();
-                    setTimeout(scanLightSurfaces, 350);
+                    var selector = 'div, section, article, aside, header, nav, footer, main, ul, ol, li, form, fieldset, table, td, th, pre, code, blockquote, details, summary, dialog, button, [role="dialog"], [role="menu"], [role="listbox"], [role="banner"]';
+                    function scanRoot(scopeNode) {
+                        if (!scopeNode || scopeNode.nodeType !== 1) return;
+                        checkAndDarken(scopeNode);
+                        var candidates = scopeNode.querySelectorAll(selector);
+                        var limit = Math.min(candidates.length, 320);
+                        for (var i = 0; i < limit; i++) {
+                            checkAndDarken(candidates[i]);
+                        }
+                    }
+
+                    ensureDarkStyleAndRoot();
+                    if (document.body) {
+                        scanRoot(document.body);
+                        setTimeout(function() {
+                            ensureDarkStyleAndRoot();
+                            scanRoot(document.body);
+                        }, 350);
+                    }
 
                     if (!window.__novaDarkObserver && document.body) {
-                        var scheduled = false;
-                        window.__novaDarkObserver = new MutationObserver(function() {
-                            if (scheduled) return;
-                            scheduled = true;
-                            requestAnimationFrame(function() {
-                                scheduled = false;
-                                scanLightSurfaces();
-                            });
+                        var pendingNodes = [];
+                        var timerId = 0;
+                        window.__novaDarkObserver = new MutationObserver(function(mutations) {
+                            for (var m = 0; m < mutations.length && pendingNodes.length < 40; m++) {
+                                var added = mutations[m].addedNodes;
+                                for (var n = 0; n < added.length && pendingNodes.length < 40; n++) {
+                                    if (added[n].nodeType === 1) pendingNodes.push(added[n]);
+                                }
+                            }
+                            if (pendingNodes.length === 0 || timerId) return;
+                            timerId = setTimeout(function() {
+                                timerId = 0;
+                                var batch = pendingNodes.splice(0, 40);
+                                for (var b = 0; b < batch.length; b++) {
+                                    scanRoot(batch[b]);
+                                }
+                            }, 250);
                         });
                         window.__novaDarkObserver.observe(document.body, { childList: true, subtree: true });
                     }

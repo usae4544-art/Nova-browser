@@ -113,20 +113,54 @@ class NovaBrowserRobolectricTest {
         assertEquals("https://wikipedia.org", vm.activeTab.value.url)
         val secondTabId = vm.activeTab.value.id
 
-        // Open incognito tab
+        // Opening incognito tab before any PIN is configured immediately requires PIN/password setup
         vm.openNewTab(isIncognito = true)
+        assertEquals(2, vm.tabs.value.size)
+        assertFalse(vm.activeTab.value.isIncognito)
+        assertEquals(
+            IncognitoVaultPurpose.SETUP_INCOGNITO_PIN,
+            vm.incognitoPinChallenge.value?.purpose
+        )
+
+        // Setting up PIN completes the pending incognito tab open
+        vm.submitIncognitoPin("2580")
+        waitUntil { vm.settings.value.incognitoLockEnabled && vm.activeTab.value.isIncognito }
         assertEquals(3, vm.tabs.value.size)
         assertTrue(vm.activeTab.value.isIncognito)
         assertEquals(UrlResolver.NOVA_HOME_URL, vm.activeTab.value.url)
+        val incognitoTabId = vm.activeTab.value.id
 
-        // Switch back to first tab and verify URL preserved
+        // Switching back to a normal tab immediately re-locks Private Vault
         vm.selectTab(firstTabId)
         assertEquals(firstTabId, vm.activeTab.value.id)
         assertTrue(vm.activeTab.value.url.contains("kotlin+coroutines"))
+        assertFalse(vm.incognitoUnlocked.value)
 
-        // Close second tab
+        // Attempting to open Tab Switcher Private section or select the Private tab requires PIN immediately
+        vm.requestUnlockIncognitoSection()
+        assertEquals(
+            IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS,
+            vm.incognitoPinChallenge.value?.purpose
+        )
+        vm.dismissIncognitoPinChallenge()
+
+        vm.selectTab(incognitoTabId)
+        assertEquals(firstTabId, vm.activeTab.value.id)
+        assertEquals(
+            IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS,
+            vm.incognitoPinChallenge.value?.purpose
+        )
+        vm.dismissIncognitoPinChallenge()
+
+        // handleSystemBack() on NOVA Home never exposes a locked incognito tab from visit history
+        vm.goHome(forceNovaHome = true)
+        assertFalse(vm.handleSystemBack())
+        assertFalse(vm.activeTab.value.isIncognito)
+
+        // Close second tab (never falls back into locked incognito tab when normal tab exists)
         vm.closeTab(secondTabId)
         assertEquals(2, vm.tabs.value.size)
+        assertFalse(vm.activeTab.value.isIncognito)
 
         // Overlay state transitions
         vm.openOverlay(BrowserOverlay.Settings)
@@ -134,17 +168,31 @@ class NovaBrowserRobolectricTest {
         vm.closeOverlay()
         assertEquals(BrowserOverlay.None, vm.activeOverlay.value)
 
-        // External intent never opens inside an active incognito home tab
-        assertTrue(vm.activeTab.value.id == firstTabId)
-        vm.openNewTab(isIncognito = true)
+        // Unlock with PIN, verify external intent never opens inside active incognito tab & re-locks
+        vm.selectTab(incognitoTabId)
+        vm.submitIncognitoPin("2580")
         assertTrue(vm.activeTab.value.isIncognito)
         vm.navigateFromExternalIntent("https://example.com")
         assertFalse(vm.activeTab.value.isIncognito)
         assertEquals("https://example.com", vm.activeTab.value.url)
+        assertFalse(vm.incognitoUnlocked.value)
 
-        // PIN lock verification challenge for disabling PIN
-        vm.setupIncognitoPin("2580")
+        // PIN lock verification challenge for disabling & changing PIN
+        vm.setupIncognitoPin("Nova@2026")
         waitUntil { vm.settings.value.incognitoLockEnabled }
+        assertFalse(vm.incognitoUnlocked.value)
+        vm.requestChangeIncognitoPin()
+        assertEquals(
+            IncognitoVaultPurpose.CHANGE_INCOGNITO_PIN,
+            vm.incognitoPinChallenge.value?.purpose
+        )
+        vm.submitIncognitoPin("Nova@2026")
+        assertEquals(
+            IncognitoVaultPurpose.SETUP_INCOGNITO_PIN,
+            vm.incognitoPinChallenge.value?.purpose
+        )
+        vm.submitIncognitoPin("2580")
+        waitUntil { !vm.settings.value.incognitoLockEnabled || vm.incognitoPinChallenge.value == null }
         vm.requestDisableIncognitoPin()
         assertEquals(
             IncognitoVaultPurpose.DISABLE_INCOGNITO_PIN,
@@ -154,12 +202,38 @@ class NovaBrowserRobolectricTest {
 
         // Backgrounding while viewing an Incognito tab locks Private Vault; biometric unlock re-opens it
         vm.openNewTab(isIncognito = true)
+        vm.submitIncognitoPin("2580")
         assertTrue(vm.activeTab.value.isIncognito)
         vm.onAppBackgrounded()
         assertTrue(vm.isIncognitoVaultLocked.value)
+        assertFalse(vm.incognitoUnlocked.value)
 
         vm.onBiometricUnlockSucceeded()
         assertFalse(vm.isIncognitoVaultLocked.value)
+        assertTrue(vm.incognitoUnlocked.value)
+
+        // Account password auth cannot be bypassed via blank password, passwordless Google account, or saved-account switch
+        val regResult = kotlinx.coroutines.runBlocking {
+            vm.repository.registerAccount(
+                email = "sec@nova.test",
+                username = "sec_user",
+                displayName = "Sec User",
+                password = "StrongPassword!1"
+            )
+        }
+        assertTrue(regResult.isSuccess)
+        val createdAcc = regResult.getOrThrow()
+        kotlinx.coroutines.runBlocking {
+            vm.repository.logoutAccount()
+            assertNull(vm.repository.switchActiveAccount(createdAcc.userId))
+            assertTrue(vm.repository.loginWithPassword("sec_user", "").isFailure)
+            assertTrue(vm.repository.loginWithPassword("sec_user", "wrong").isFailure)
+            assertTrue(vm.repository.loginWithPassword("sec_user", "StrongPassword!1").isSuccess)
+
+            val googleAcc = vm.repository.connectOrSyncGoogleAccount("googleuser@gmail.com", "G User")
+            vm.repository.logoutAccount()
+            assertTrue(vm.repository.loginWithPassword(googleAcc.email, "anything").isFailure)
+        }
 
         // Per-site notification preference persists rule and sound selection
         vm.setSiteNotificationEnabled(

@@ -2,6 +2,8 @@ package com.example
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import com.example.data.local.AdBlockRuleEntity
 import com.example.data.local.NovaDatabase
 import com.example.data.local.ReviewEntity
@@ -16,7 +18,10 @@ import com.example.engine.TabWebViewManager
 import com.example.engine.UrlResolver
 import com.example.notifications.NovaNotificationSound
 import com.example.ui.components.SakugaPalette
+import com.example.ui.components.SakugaTypewriterTracker
 import com.example.ui.components.SakugaVfxController
+import com.example.ui.components.computeCaretOffsetInField
+import com.example.ui.components.extractInsertedCharacter
 import com.example.ui.components.sakugaSquashScale
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.IncognitoAccent
@@ -404,6 +409,10 @@ class NovaBrowserUnitTest {
         controller.triggerTypewriterKeyAccent(Offset(180f, 600f))
         assertTrue(controller.hasActiveEffects)
 
+        // Top search bar region (< 92dp) also spawns text pop + ticks and decays cleanly
+        controller.triggerTypewriterKeyAccent(Offset(120f, 60f), typedChar = "N")
+        assertTrue(controller.hasActiveEffects)
+
         controller.triggerBottomTapWave(Offset(200f, 950f))
         assertTrue(controller.hasActiveEffects)
 
@@ -411,6 +420,52 @@ class NovaBrowserUnitTest {
             controller.step(0.03f)
         }
         assertFalse(controller.hasActiveEffects)
+
+        assertEquals("b", extractInsertedCharacter("a", TextFieldValue("ab", TextRange(2))))
+        assertNull(extractInsertedCharacter("a", TextFieldValue("a ", TextRange(2))))
+        assertNull(extractInsertedCharacter("ab", TextFieldValue("a", TextRange(1))))
+
+        // Caret tracker moves horizontally with typed text and clamps within scrolled width
+        val firstChar = computeCaretOffsetInField(
+            cursorLeft = 24f,
+            cursorTop = 4f,
+            cursorBottom = 44f,
+            hasCharacterBeforeCursor = true,
+            fieldWidth = 600,
+            fieldHeight = 60,
+            density = 3f
+        )
+        val fifthChar = computeCaretOffsetInField(
+            cursorLeft = 180f,
+            cursorTop = 4f,
+            cursorBottom = 44f,
+            hasCharacterBeforeCursor = true,
+            fieldWidth = 600,
+            fieldHeight = 60,
+            density = 3f
+        )
+        val scrolledChar = computeCaretOffsetInField(
+            cursorLeft = 1200f,
+            cursorTop = 4f,
+            cursorBottom = 44f,
+            hasCharacterBeforeCursor = true,
+            fieldWidth = 600,
+            fieldHeight = 60,
+            density = 3f
+        )
+        assertTrue(fifthChar.x > firstChar.x)
+        assertEquals(24f, firstChar.y, 0.1f)
+        assertTrue(scrolledChar.x <= 600f)
+
+        val tracker = SakugaTypewriterTracker(controller = controller, density = 3f)
+        assertEquals(0, tracker.triggerKey)
+        tracker.onValueChange("a", TextFieldValue("a", TextRange(1)))
+        assertEquals(0, tracker.triggerKey)
+        tracker.onValueChange("a", TextFieldValue("", TextRange(0)))
+        assertEquals(0, tracker.triggerKey)
+        tracker.onValueChange("a", TextFieldValue("ab", TextRange(2)))
+        assertEquals(1, tracker.triggerKey)
+        assertEquals("b", tracker.pendingTypedChar)
     }
 
     @Test

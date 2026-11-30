@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -9,7 +11,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,10 +29,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotateRad
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.IntSize
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.IncognitoAccent
 import com.example.ui.theme.LocalNovaGlassColors
@@ -308,6 +315,8 @@ private class RingParticle(
     val widthDp: Float,
     life: Float
 ) : SakugaParticle(life) {
+    private val ovalPath = Path()
+
     override fun DrawScope.draw(k: Float, t: Float, density: Float, p: SakugaPalette) {
         val s = outCubic(k)
         val lw = widthDp * density * (1f - k)
@@ -316,9 +325,10 @@ private class RingParticle(
         val rx = rxDp * density * (0.32f + s)
         val ry = ryDp * density * (0.32f + s)
         val rect = Rect(x - rx, y - ry, x + rx, y + ry)
-        val oval = Path().apply { addOval(rect) }
-        drawPath(path = oval, color = p.line, style = Stroke(width = lw + 2.2f * density))
-        drawPath(path = oval, color = if (p.isDark) p.sparkleFill else p.fill, style = Stroke(width = lw))
+        ovalPath.reset()
+        ovalPath.addOval(rect)
+        drawPath(path = ovalPath, color = p.line, style = Stroke(width = lw + 2.2f * density))
+        drawPath(path = ovalPath, color = if (p.isDark) p.sparkleFill else p.fill, style = Stroke(width = lw))
     }
 }
 
@@ -332,12 +342,14 @@ private class TicksParticle(
     val fan: Float,
     life: Float
 ) : SakugaParticle(life) {
+    private val path = Path()
+
     override fun DrawScope.draw(k: Float, t: Float, density: Float, p: SakugaPalette) {
         val a = outCubic(clamp01(k / 0.50f))
         val b = inCubic(clamp01((k - 0.40f) / 0.60f))
         val rPx = radiusDp * density
         val lenPx = lengthDp * density
-        val path = Path()
+        path.reset()
         for (i in 0 until count) {
             val an = dir + (i - (count - 1) / 2f) * fan
             val r0 = rPx + lenPx * b * 1.25f
@@ -468,22 +480,70 @@ private class KiraParticle(
     val radiusDp: Float,
     life: Float
 ) : SakugaParticle(life) {
+    private val path = Path()
+
     override fun DrawScope.draw(k: Float, t: Float, density: Float, p: SakugaPalette) {
         val s = radiusDp * density * sin(k * PI.toFloat()).coerceAtLeast(0f).pow(0.6f)
         if (s <= 0.6f) return
         val q = s * 0.16f
-        val path = Path().apply {
-            moveTo(0f, -s)
-            quadraticTo(q, -q, s * 0.72f, 0f)
-            quadraticTo(q, q, 0f, s)
-            quadraticTo(-q, q, -s * 0.72f, 0f)
-            quadraticTo(-q, -q, 0f, -s)
-            close()
-        }
+        path.reset()
+        path.moveTo(0f, -s)
+        path.quadraticTo(q, -q, s * 0.72f, 0f)
+        path.quadraticTo(q, q, 0f, s)
+        path.quadraticTo(-q, q, -s * 0.72f, 0f)
+        path.quadraticTo(-q, -q, 0f, -s)
+        path.close()
         translate(left = x, top = y) {
             rotateRad(radians = sin(t * 3f) * 0.22f, pivot = Offset.Zero) {
                 drawPath(path = path, color = p.sparkleFill)
                 drawPath(path = path, color = p.accent, style = Stroke(width = 1.8f * density, join = StrokeJoin.Round))
+            }
+        }
+    }
+}
+
+private class CharPopParticle(
+    val x: Float,
+    val y: Float,
+    val text: String,
+    val travelYDp: Float,
+    life: Float
+) : SakugaParticle(life) {
+    override fun DrawScope.draw(k: Float, t: Float, density: Float, p: SakugaPalette) {
+        val alpha = (1f - inCubic(clamp01((k - 0.30f) / 0.70f))).coerceIn(0f, 1f)
+        if (alpha <= 0.02f) return
+
+        val popScale = (0.65f + 0.52f * outBack(clamp01(k / 0.42f))).coerceIn(0.4f, 1.32f)
+        val driftY = outCubic(k) * travelYDp * density
+        val px = x
+        val py = y + driftY + 5f * density
+        val textSizePx = 15f * density * popScale
+
+        val canvas = drawContext.canvas.nativeCanvas
+        sharedStrokePaint.textSize = textSizePx
+        sharedStrokePaint.strokeWidth = 2.6f * density
+        sharedStrokePaint.color = p.line.copy(alpha = alpha * 0.85f).toArgb()
+        canvas.drawText(text, px, py, sharedStrokePaint)
+
+        sharedFillPaint.textSize = textSizePx
+        sharedFillPaint.color = (if (p.isDark) p.sparkleFill else p.accent).copy(alpha = alpha).toArgb()
+        canvas.drawText(text, px, py, sharedFillPaint)
+    }
+
+    companion object {
+        private val sharedStrokePaint by lazy(LazyThreadSafetyMode.NONE) {
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                style = Paint.Style.STROKE
+                strokeJoin = Paint.Join.ROUND
+            }
+        }
+        private val sharedFillPaint by lazy(LazyThreadSafetyMode.NONE) {
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                style = Paint.Style.FILL
             }
         }
     }
@@ -495,6 +555,7 @@ class SakugaVfxController(
 ) {
     private val particles = mutableListOf<SakugaParticle>()
     internal var overlayOriginInRoot: Offset = Offset.Zero
+    internal var density: Float = 2.75f
     private var tickCount by mutableIntStateOf(0)
     internal var hasActiveEffects by mutableStateOf(false)
         private set
@@ -816,38 +877,62 @@ class SakugaVfxController(
      * sparkling glints (KiraParticle), and gentle cursive ink puffs (PuffParticle)
      * at the caret or key position when user types or inputs text.
      */
-    fun triggerTypewriterKeyAccent(rootCenter: Offset) {
+    fun triggerTypewriterKeyAccent(rootCenter: Offset, typedChar: String? = null) {
         if (reducedMotion) return
         val c = toLocal(rootCenter)
+        val dp = density.coerceAtLeast(1f)
+        // Top Search Bar sits right under the status bar; fan outward/downward near the top edge
+        // so particles and typed-letter pop stay crisp without clipping into status icons.
+        val nearTopBar = c.y < 92f * dp
+        val tickDir = if (nearTopBar) {
+            (PI * 0.42f).toFloat() + rndF(-0.35f, 0.35f)
+        } else {
+            (-PI / 2f).toFloat() + rndF(-0.30f, 0.30f)
+        }
+        val sparkOffsetY = if (nearTopBar) -6f * dp else -9f * dp
+        val directionalOffsetY = if (nearTopBar) 3f * dp else -4f * dp
+
+        addParticle(
+            RingParticle(
+                x = c.x,
+                y = c.y,
+                rxDp = 8.5f,
+                ryDp = 8.5f,
+                widthDp = 1.8f,
+                life = 0.24f
+            )
+        )
         addParticle(
             TicksParticle(
                 x = c.x,
-                y = c.y - 12f,
-                count = 4,
-                radiusDp = 6f,
-                lengthDp = 10f,
-                dir = (-PI / 2f).toFloat(),
+                y = c.y + directionalOffsetY,
+                count = 3,
+                radiusDp = 5.0f,
+                lengthDp = 7.5f,
+                dir = tickDir,
                 fan = 0.65f,
-                life = 0.36f
+                life = 0.28f
             )
         )
         addParticle(
             KiraParticle(
-                x = c.x + rndF(-12f, 12f),
-                y = c.y - 16f,
-                radiusDp = 7.5f,
-                life = 0.44f
+                x = c.x + rndF(-4f, 6f) * dp,
+                y = c.y + sparkOffsetY,
+                radiusDp = 5.8f,
+                life = 0.32f
             )
         )
-        spawnPuff(
-            x = c.x,
-            y = c.y - 8f,
-            n = 2,
-            sizeDp = 5.5f,
-            vxDp = rndF(-14f, 14f),
-            vyDp = -18f,
-            life = 0.48f
-        )
+        if (!typedChar.isNullOrBlank()) {
+            addParticle(
+                CharPopParticle(
+                    x = c.x,
+                    y = c.y + if (nearTopBar) 6f * dp else -4f * dp,
+                    text = typedChar,
+                    travelYDp = if (nearTopBar) 13f else -14f,
+                    life = 0.34f
+                )
+            )
+        }
     }
 
     /**
@@ -980,6 +1065,7 @@ fun SakugaVfxCanvasOverlay(
 ) {
     val palette = SakugaPalette.fromGlassColors(LocalNovaGlassColors.current)
     val density = LocalDensity.current.density
+    controller.density = density
 
     LaunchedEffect(controller, controller.hasActiveEffects) {
         if (!controller.hasActiveEffects) return@LaunchedEffect
@@ -1010,4 +1096,106 @@ fun SakugaVfxCanvasOverlay(
             }
         }
     }
+}
+
+internal fun computeCaretOffsetInField(
+    cursorLeft: Float,
+    cursorTop: Float,
+    cursorBottom: Float,
+    hasCharacterBeforeCursor: Boolean,
+    fieldWidth: Int,
+    fieldHeight: Int,
+    density: Float
+): Offset {
+    val dp = density.coerceAtLeast(1f)
+    val maxW = fieldWidth.toFloat().coerceAtLeast(4f * dp)
+    val maxH = fieldHeight.toFloat().coerceAtLeast(4f * dp)
+    val glyphX = if (hasCharacterBeforeCursor && cursorLeft > 4f * dp) {
+        cursorLeft - 3f * dp
+    } else {
+        cursorLeft + 2f * dp
+    }
+    val localX = glyphX.coerceIn(4f * dp, (maxW - 6f * dp).coerceAtLeast(4f * dp))
+    val localY = ((cursorTop + cursorBottom) * 0.5f).coerceIn(2f * dp, maxH)
+    return Offset(localX, localY)
+}
+
+internal fun extractInsertedCharacter(previousText: String, next: TextFieldValue): String? {
+    if (next.text.length <= previousText.length) return null
+    val idx = next.selection.end - 1
+    if (idx !in next.text.indices) return null
+    val ch = next.text[idx]
+    return if (ch.isWhitespace()) null else ch.toString()
+}
+
+@Stable
+class SakugaTypewriterTracker(
+    private val controller: SakugaVfxController?,
+    private val density: Float
+) {
+    private var fieldOriginInRoot: Offset = Offset.Zero
+    private var fieldSize: IntSize = IntSize.Zero
+    internal var triggerKey by mutableIntStateOf(0)
+        private set
+    private var handledKey: Int = 0
+    private var pendingSelectionEnd: Int = 0
+    internal var pendingTypedChar: String? = null
+        private set
+    internal var latestLayout by mutableStateOf<TextLayoutResult?>(null)
+        private set
+
+    fun onValueChange(previousText: String, next: TextFieldValue) {
+        if (next.text != previousText && next.text.isNotEmpty() && controller != null) {
+            pendingTypedChar = extractInsertedCharacter(previousText, next)
+            pendingSelectionEnd = next.selection.end
+            triggerKey++
+        }
+    }
+
+    fun onPositioned(coords: LayoutCoordinates) {
+        fieldOriginInRoot = coords.positionInRoot()
+        fieldSize = coords.size
+    }
+
+    fun onTextLayout(layout: TextLayoutResult) {
+        latestLayout = layout
+    }
+
+    internal fun dispatchIfReady(expectedText: String) {
+        if (triggerKey == handledKey) return
+        val layout = latestLayout ?: return
+        if (layout.layoutInput.text.text != expectedText) return
+        if (fieldSize.width <= 0 || fieldSize.height <= 0) return
+        handledKey = triggerKey
+        val safeIdx = pendingSelectionEnd.coerceIn(0, layout.layoutInput.text.length)
+        val cursorRect = layout.getCursorRect(safeIdx)
+        val localCaret = computeCaretOffsetInField(
+            cursorLeft = cursorRect.left,
+            cursorTop = cursorRect.top,
+            cursorBottom = cursorRect.bottom,
+            hasCharacterBeforeCursor = safeIdx > 0,
+            fieldWidth = fieldSize.width,
+            fieldHeight = fieldSize.height,
+            density = density
+        )
+        val charToPop = pendingTypedChar
+        pendingTypedChar = null
+        controller?.triggerTypewriterKeyAccent(
+            rootCenter = fieldOriginInRoot + localCaret,
+            typedChar = charToPop
+        )
+    }
+}
+
+@Composable
+fun rememberSakugaTypewriterTracker(currentText: String): SakugaTypewriterTracker {
+    val controller = LocalSakugaVfx.current
+    val density = LocalDensity.current.density
+    val tracker = remember(controller, density) {
+        SakugaTypewriterTracker(controller = controller, density = density)
+    }
+    LaunchedEffect(tracker, currentText, tracker.triggerKey, tracker.latestLayout) {
+        tracker.dispatchIfReady(currentText)
+    }
+    return tracker
 }

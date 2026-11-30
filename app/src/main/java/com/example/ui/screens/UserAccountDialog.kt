@@ -626,8 +626,18 @@ fun UserAccountDialog(
                                             .background(glass.glassSurface)
                                             .border(0.8.dp, glass.glassBorder, RoundedCornerShape(50))
                                             .clickable {
-                                                onSwitchSavedAccount(acc.userId) {
+                                                if (acc.passwordHash.isNotBlank()) {
+                                                    emailInput = acc.email.ifBlank { acc.username }
+                                                    passwordInput = ""
+                                                    onClearError()
+                                                    localError = "Enter password for ${acc.displayName}."
+                                                } else if (googleWebSignedIn) {
+                                                    onSwitchSavedAccount(acc.userId) {
+                                                        onDismiss()
+                                                    }
+                                                } else {
                                                     onDismiss()
+                                                    onLaunchGoogleSignIn()
                                                 }
                                             }
                                             .padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp)

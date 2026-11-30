@@ -102,31 +102,35 @@ fun TabSwitcherScreen(
     activeTabId: String,
     incognitoLockEnabled: Boolean,
     incognitoUnlocked: Boolean,
+    incognitoPinChallengeOpen: Boolean = false,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onNewTab: (isIncognito: Boolean) -> Unit,
     onCloseAll: (incognitoOnly: Boolean) -> Unit,
     onRequestUnlockIncognito: () -> Unit,
+    onSwitchToNormalSection: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
 
     val activeTab = tabs.firstOrNull { it.id == activeTabId }
-    var showIncognitoSection by remember(activeTab?.isIncognito) {
-        mutableStateOf(activeTab?.isIncognito == true)
+    var showIncognitoSection by remember(activeTab?.isIncognito, incognitoUnlocked) {
+        mutableStateOf(activeTab?.isIncognito == true && incognitoUnlocked)
     }
     var pendingPrivateSwitch by remember { mutableStateOf(false) }
 
-    LaunchedEffect(incognitoUnlocked) {
+    LaunchedEffect(incognitoUnlocked, incognitoPinChallengeOpen) {
         if (incognitoUnlocked && pendingPrivateSwitch) {
             showIncognitoSection = true
+            pendingPrivateSwitch = false
+        } else if (!incognitoPinChallengeOpen && !incognitoUnlocked) {
             pendingPrivateSwitch = false
         }
     }
 
     val normalTabs = remember(tabs) { tabs.filter { !it.isIncognito } }
     val incognitoTabs = remember(tabs) { tabs.filter { it.isIncognito } }
-    val displayedTabs = if (showIncognitoSection) incognitoTabs else normalTabs
+    val displayedTabs = if (showIncognitoSection && incognitoUnlocked) incognitoTabs else normalTabs
     val glass = LocalNovaGlassColors.current
     val sakugaVfx = LocalSakugaVfx.current
     var closeAllBtnCenter by remember { mutableStateOf(Offset.Zero) }
@@ -158,8 +162,10 @@ fun TabSwitcherScreen(
                     onSelect = { selected ->
                         if (selected == "NORMAL") {
                             showIncognitoSection = false
+                            pendingPrivateSwitch = false
+                            onSwitchToNormalSection()
                         } else {
-                            if (incognitoLockEnabled && !incognitoUnlocked) {
+                            if (!incognitoUnlocked) {
                                 pendingPrivateSwitch = true
                                 onRequestUnlockIncognito()
                             } else {
@@ -172,7 +178,7 @@ fun TabSwitcherScreen(
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (displayedTabs.isNotEmpty()) {
+                    if (displayedTabs.isNotEmpty() && (!showIncognitoSection || incognitoUnlocked)) {
                         GlassIconButton(
                             icon = if (showIncognitoSection) Icons.Rounded.LocalFireDepartment else Icons.Rounded.DeleteSweep,
                             contentDescription = if (showIncognitoSection) "Burn all private tabs" else "Close all tabs in group",
@@ -230,7 +236,7 @@ fun TabSwitcherScreen(
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val columns = if (maxWidth >= 600.dp) 3 else 2
 
-                    if (isPrivateTabView && incognitoLockEnabled && !incognitoUnlocked) {
+                    if (isPrivateTabView && !incognitoUnlocked) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
@@ -257,13 +263,17 @@ fun TabSwitcherScreen(
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
-                                        text = "Enter your NOVA PIN to view private tabs.",
+                                        text = if (incognitoLockEnabled) {
+                                            "Enter your Nova Password / PIN to view private tabs."
+                                        } else {
+                                            "Set a Private Password / PIN to protect private tabs."
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Button(onClick = onRequestUnlockIncognito) {
-                                        Text("Unlock Vault")
+                                        Text(if (incognitoLockEnabled) "Unlock Vault" else "Set Password / PIN")
                                     }
                                 }
                             }

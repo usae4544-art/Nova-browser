@@ -85,8 +85,10 @@ data class ReadingArticle(
 )
 
 enum class IncognitoVaultPurpose {
+    SETUP_INCOGNITO_PIN,
     OPEN_INCOGNITO_TAB,
     UNLOCK_INCOGNITO_TABS,
+    CHANGE_INCOGNITO_PIN,
     DISABLE_INCOGNITO_PIN
 }
 

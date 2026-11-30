@@ -288,6 +288,48 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val bypassedSslHosts = ConcurrentHashMap<String, MutableSet<String>>()
     private var failedPinAttempts: Int = 0
     private var pinLockoutUntilMs: Long = 0L
+    private var pendingAuthPurpose: IncognitoVaultPurpose? = null
+    private var pendingAuthTabId: String? = null
+    private var pendingAuthUrl: String = UrlResolver.NOVA_HOME_URL
+    private var pendingAuthParentTabId: String? = null
+
+    private fun isPrivateVaultConfigured(s: BrowserSettings = settings.value): Boolean =
+        s.incognitoPinHash.isNotBlank() && s.incognitoPinSalt.isNotBlank()
+
+    private fun clearPendingAuthAction() {
+        pendingAuthPurpose = null
+        pendingAuthTabId = null
+        pendingAuthUrl = UrlResolver.NOVA_HOME_URL
+        pendingAuthParentTabId = null
+    }
+
+    private fun lockIncognitoVault(lockOverlayIfActive: Boolean = false) {
+        _incognitoUnlocked.value = false
+        _isIncognitoVaultLocked.value = lockOverlayIfActive && activeTab.value.isIncognito
+    }
+
+    private fun requireIncognitoAuth(
+        purpose: IncognitoVaultPurpose,
+        pendingTabId: String? = null,
+        pendingUrl: String = UrlResolver.NOVA_HOME_URL,
+        pendingParentTabId: String? = null
+    ) {
+        val s = settings.value
+        pendingAuthPurpose = purpose
+        pendingAuthTabId = pendingTabId
+        pendingAuthUrl = pendingUrl
+        pendingAuthParentTabId = pendingParentTabId
+
+        if (!isPrivateVaultConfigured(s)) {
+            _incognitoPinChallenge.value = IncognitoPinChallenge(IncognitoVaultPurpose.SETUP_INCOGNITO_PIN)
+            return
+        }
+
+        _incognitoPinChallenge.value = IncognitoPinChallenge(purpose)
+        if (s.incognitoBiometricEnabled && BiometricHelper.isBiometricAvailable(getApplication())) {
+            _biometricPromptNonce.update { it + 1 }
+        }
+    }
 
     private fun isSslBypassed(tabId: String, url: String): Boolean {
         val host = UrlResolver.extractHost(url)
@@ -345,7 +387,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         rules = rules
                     )
                     webViewManager.updateGlobalSettings(s)
-                    if (s.incognitoLockEnabled && !_incognitoUnlocked.value && activeTab.value.isIncognito) {
+                    if (activeTab.value.isIncognito && !_incognitoUnlocked.value) {
                         _isIncognitoVaultLocked.value = true
                     }
                 }
@@ -392,10 +434,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 },
                 onProgressChanged = { tabId, progress ->
                     updateTab(tabId) { tab ->
-                        tab.copy(
-                            progress = progress,
-                            isLoading = progress in 1..99
-                        )
+                        val loading = progress in 1..99
+                        if (tab.isLoading == loading && loading && progress < 95 && kotlin.math.abs(progress - tab.progress) < 6) {
+                            tab
+                        } else {
+                            tab.copy(
+                                progress = progress,
+                                isLoading = loading
+                            )
+                        }
                     }
                 },
                 onTitleChanged = { tabId, title ->
@@ -583,16 +630,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onAppBackgrounded() {
-        val s = settings.value
-        val hasBiometric = s.incognitoBiometricEnabled && BiometricHelper.isBiometricAvailable(getApplication())
-        val shouldLock = (activeTab.value.isIncognito && (s.incognitoLockEnabled || hasBiometric)) ||
-            (s.incognitoLockEnabled && _tabs.value.any { it.isIncognito })
-        if (shouldLock) {
-            _incognitoUnlocked.value = false
-            if (activeTab.value.isIncognito) {
-                _isIncognitoVaultLocked.value = true
-            }
-        }
+        // Always lock Private Vault whenever Nova moves to the background so re-entering Private requires auth
+        lockIncognitoVault(lockOverlayIfActive = true)
     }
 
     fun onAppForegrounded() {
@@ -602,15 +641,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun triggerVaultUnlockPrompt() {
-        val s = settings.value
-        if (s.incognitoBiometricEnabled && BiometricHelper.isBiometricAvailable(getApplication())) {
-            _biometricPromptNonce.update { it + 1 }
-        } else if (s.incognitoLockEnabled) {
-            _incognitoPinChallenge.value = IncognitoPinChallenge(IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS)
-        } else {
-            _isIncognitoVaultLocked.value = false
-            _incognitoUnlocked.value = true
-        }
+        requireIncognitoAuth(
+            purpose = IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS,
+            pendingTabId = activeTab.value.takeIf { it.isIncognito }?.id
+        )
     }
 
     fun dismissDownloadBanner() {
@@ -636,7 +670,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun closeOverlay() {
+        val wasTabSwitcher = _activeOverlay.value == BrowserOverlay.TabSwitcher
         _activeOverlay.value = BrowserOverlay.None
+        if (wasTabSwitcher && !activeTab.value.isIncognito) {
+            lockIncognitoVault(lockOverlayIfActive = false)
+        }
+    }
+
+    fun onTabSwitcherNormalSectionSelected() {
+        if (!activeTab.value.isIncognito) {
+            lockIncognitoVault(lockOverlayIfActive = false)
+        }
     }
 
     /**
@@ -726,9 +770,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
             // Step 2: If this tab was spawned from a parent tab (e.g., link opened in new tab), return to parent tab
             val parentId = tab.parentTabId
-            if (parentId != null && _tabs.value.any { it.id == parentId }) {
+            val parentTab = parentId?.let { id -> _tabs.value.firstOrNull { it.id == id } }
+            if (parentTab != null) {
                 closeTab(tab.id)
-                setTabsAndActive(newActiveId = parentId)
+                switchToTabRespectingLock(parentTab.id)
                 return true
             }
 
@@ -739,15 +784,33 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         // Step 4: Already on NOVA Home — if there is a previous open tab in visit history, return to it
         val validIds = _tabs.value.map { it.id }.toSet()
-        val cleanedHistory = _tabVisitHistory.value.filter { it in validIds && it != tab.id }
+        val lockedIncognitoIds = if (_incognitoUnlocked.value) emptySet()
+        else _tabs.value.filter { it.isIncognito }.map { it.id }.toSet()
+        val cleanedHistory = _tabVisitHistory.value.filter { it in validIds && it != tab.id && it !in lockedIncognitoIds }
         val previousTabId = cleanedHistory.lastOrNull()
         if (previousTabId != null) {
             _tabVisitHistory.value = cleanedHistory.dropLast(1)
-            setTabsAndActive(newActiveId = previousTabId)
+            switchToTabRespectingLock(previousTabId)
             return true
         }
 
         return false
+    }
+
+    private fun switchToTabRespectingLock(targetId: String) {
+        val target = _tabs.value.firstOrNull { it.id == targetId } ?: return
+        if (target.isIncognito && !_incognitoUnlocked.value) {
+            setTabsAndActive(newActiveId = targetId)
+            _isIncognitoVaultLocked.value = true
+            requireIncognitoAuth(IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS, pendingTabId = targetId)
+            return
+        }
+        setTabsAndActive(newActiveId = targetId)
+        if (!target.isIncognito) {
+            lockIncognitoVault(lockOverlayIfActive = false)
+        } else {
+            _isIncognitoVaultLocked.value = false
+        }
     }
 
     fun goBack() {
@@ -818,17 +881,26 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         initialUrl: String = UrlResolver.NOVA_HOME_URL,
         parentTabId: String? = null
     ) {
-        val s = settings.value
-        val needsLockCheck = isIncognito && !_incognitoUnlocked.value && s.incognitoLockEnabled
-        if (needsLockCheck) {
-            if (s.incognitoBiometricEnabled && BiometricHelper.isBiometricAvailable(getApplication())) {
-                _incognitoPinChallenge.value = IncognitoPinChallenge(IncognitoVaultPurpose.OPEN_INCOGNITO_TAB)
-                _biometricPromptNonce.update { it + 1 }
-            } else {
-                _incognitoPinChallenge.value = IncognitoPinChallenge(IncognitoVaultPurpose.OPEN_INCOGNITO_TAB)
-            }
+        if (isIncognito && !_incognitoUnlocked.value) {
+            requireIncognitoAuth(
+                purpose = IncognitoVaultPurpose.OPEN_INCOGNITO_TAB,
+                pendingUrl = initialUrl,
+                pendingParentTabId = parentTabId
+            )
             return
         }
+        createAndActivateTab(
+            isIncognito = isIncognito,
+            initialUrl = initialUrl,
+            parentTabId = parentTabId
+        )
+    }
+
+    private fun createAndActivateTab(
+        isIncognito: Boolean,
+        initialUrl: String = UrlResolver.NOVA_HOME_URL,
+        parentTabId: String? = null
+    ) {
         val previousId = _activeTabId.value
         val resolved = if (initialUrl == UrlResolver.NOVA_HOME_URL) {
             UrlResolver.NOVA_HOME_URL
@@ -853,6 +925,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         _tabVisitHistory.update { (it.filterNot { id -> id == previousId } + previousId).takeLast(12) }
         setTabsAndActive(newTabs = _tabs.value + newTab, newActiveId = newTab.id)
+        if (!isIncognito) {
+            lockIncognitoVault(lockOverlayIfActive = false)
+        } else {
+            _isIncognitoVaultLocked.value = false
+        }
         _activeOverlay.value = BrowserOverlay.None
         _findInPage.value = FindInPageState()
         _barsHiddenByScroll.value = false
@@ -860,14 +937,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectTab(tabId: String) {
         val target = _tabs.value.firstOrNull { it.id == tabId } ?: return
-        val s = settings.value
-        if (target.isIncognito && !_incognitoUnlocked.value && s.incognitoLockEnabled) {
-            if (s.incognitoBiometricEnabled && BiometricHelper.isBiometricAvailable(getApplication())) {
-                _incognitoPinChallenge.value = IncognitoPinChallenge(IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS)
-                _biometricPromptNonce.update { it + 1 }
-            } else {
-                _incognitoPinChallenge.value = IncognitoPinChallenge(IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS)
-            }
+        if (target.isIncognito && !_incognitoUnlocked.value) {
+            requireIncognitoAuth(
+                purpose = IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS,
+                pendingTabId = tabId
+            )
             return
         }
         val previousId = _activeTabId.value
@@ -875,7 +949,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             _tabVisitHistory.update { (it.filterNot { id -> id == previousId } + previousId).takeLast(12) }
         }
         setTabsAndActive(newActiveId = tabId)
-        _isIncognitoVaultLocked.value = false
+        if (!target.isIncognito) {
+            lockIncognitoVault(lockOverlayIfActive = false)
+        } else {
+            _isIncognitoVaultLocked.value = false
+        }
         _activeOverlay.value = BrowserOverlay.None
         _findInPage.value = FindInPageState()
         _barsHiddenByScroll.value = false
@@ -893,20 +971,46 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (remaining.isEmpty()) {
             val fresh = BrowserTab()
             setTabsAndActive(newTabs = listOf(fresh), newActiveId = fresh.id)
-            _incognitoUnlocked.value = false
+            lockIncognitoVault(lockOverlayIfActive = false)
         } else {
             val nextActiveId = if (_activeTabId.value == tabId) {
-                val remainingIds = remaining.map { it.id }.toSet()
-                val recentTabId = _tabVisitHistory.value.lastOrNull { it in remainingIds }
-                val nextIndex = (index - 1).coerceAtLeast(0).coerceAtMost(remaining.lastIndex)
-                recentTabId ?: remaining[nextIndex].id
+                pickSafeNextActiveTabId(remaining, index)
             } else {
                 _activeTabId.value
             }
-            setTabsAndActive(newTabs = remaining, newActiveId = nextActiveId)
+            switchToTabRespectingLock(nextActiveId, updatedTabs = remaining)
             if (remaining.none { it.isIncognito }) {
-                _incognitoUnlocked.value = false
+                lockIncognitoVault(lockOverlayIfActive = false)
             }
+        }
+    }
+
+    private fun pickSafeNextActiveTabId(remaining: List<BrowserTab>, closedIndex: Int): String {
+        val remainingIds = remaining.map { it.id }.toSet()
+        val lockedIncognitoIds = if (_incognitoUnlocked.value) emptySet()
+        else remaining.filter { it.isIncognito }.map { it.id }.toSet()
+
+        val recentSafeId = _tabVisitHistory.value.lastOrNull { it in remainingIds && it !in lockedIncognitoIds }
+        if (recentSafeId != null) return recentSafeId
+
+        val fallbackSafe = remaining.firstOrNull { it.id !in lockedIncognitoIds }
+        if (fallbackSafe != null) return fallbackSafe.id
+
+        val nextIndex = (closedIndex - 1).coerceAtLeast(0).coerceAtMost(remaining.lastIndex)
+        return remaining[nextIndex].id
+    }
+
+    private fun switchToTabRespectingLock(targetId: String, updatedTabs: List<BrowserTab>? = null) {
+        val pool = updatedTabs ?: _tabs.value
+        val target = pool.firstOrNull { it.id == targetId } ?: return
+        setTabsAndActive(newTabs = updatedTabs, newActiveId = targetId)
+        if (target.isIncognito && !_incognitoUnlocked.value) {
+            _isIncognitoVaultLocked.value = true
+            requireIncognitoAuth(IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS, pendingTabId = targetId)
+        } else if (!target.isIncognito) {
+            lockIncognitoVault(lockOverlayIfActive = false)
+        } else {
+            _isIncognitoVaultLocked.value = false
         }
     }
 
@@ -920,19 +1024,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _tabVisitHistory.update { it.filterNot { id -> id in closedIds } }
         val remaining = _tabs.value.filterNot { it.isIncognito == incognitoOnly }
         if (incognitoOnly) {
-            _incognitoUnlocked.value = false
+            lockIncognitoVault(lockOverlayIfActive = false)
             webViewManager.clearIncognitoSessionArtifacts(clearPersistentIfSafe = true)
         }
         if (remaining.isEmpty()) {
             val fresh = BrowserTab()
             setTabsAndActive(newTabs = listOf(fresh), newActiveId = fresh.id)
+            lockIncognitoVault(lockOverlayIfActive = false)
         } else {
             val nextActiveId = if (remaining.none { it.id == _activeTabId.value }) {
-                remaining.first().id
+                pickSafeNextActiveTabId(remaining, 0)
             } else {
                 _activeTabId.value
             }
-            setTabsAndActive(newTabs = remaining, newActiveId = nextActiveId)
+            switchToTabRespectingLock(nextActiveId, updatedTabs = remaining)
         }
     }
 
@@ -1271,70 +1376,94 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     // Incognito PIN Vault
     fun requestUnlockIncognitoSection() {
+        if (_incognitoUnlocked.value) return
+        requireIncognitoAuth(IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS)
+    }
+
+    fun requestChangeIncognitoPin() {
         val s = settings.value
-        if (!s.incognitoLockEnabled || _incognitoUnlocked.value) return
-        if (s.incognitoBiometricEnabled && BiometricHelper.isBiometricAvailable(getApplication())) {
-            _incognitoPinChallenge.value = IncognitoPinChallenge(IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS)
-            _biometricPromptNonce.update { it + 1 }
-        } else {
-            _incognitoPinChallenge.value = IncognitoPinChallenge(IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS)
+        if (!isPrivateVaultConfigured(s)) {
+            clearPendingAuthAction()
+            _incognitoPinChallenge.value = IncognitoPinChallenge(IncognitoVaultPurpose.SETUP_INCOGNITO_PIN)
+            return
         }
+        requireIncognitoAuth(IncognitoVaultPurpose.CHANGE_INCOGNITO_PIN)
     }
 
     fun requestDisableIncognitoPin() {
         val s = settings.value
-        if (!s.incognitoLockEnabled) {
+        if (!isPrivateVaultConfigured(s)) {
             disableIncognitoPin()
             return
         }
-        _incognitoPinChallenge.value = IncognitoPinChallenge(IncognitoVaultPurpose.DISABLE_INCOGNITO_PIN)
-        if (s.incognitoBiometricEnabled && BiometricHelper.isBiometricAvailable(getApplication())) {
-            _biometricPromptNonce.update { it + 1 }
-        }
+        requireIncognitoAuth(IncognitoVaultPurpose.DISABLE_INCOGNITO_PIN)
     }
 
     fun onBiometricUnlockSucceeded() {
         failedPinAttempts = 0
         pinLockoutUntilMs = 0L
         val pendingPurpose = _incognitoPinChallenge.value?.purpose
-        _incognitoUnlocked.value = true
-        _isIncognitoVaultLocked.value = false
         _incognitoPinChallenge.value = null
-        when (pendingPurpose) {
-            IncognitoVaultPurpose.OPEN_INCOGNITO_TAB -> {
-                openNewTab(isIncognito = true)
-                emitMessage("Private Vault unlocked")
-            }
-            IncognitoVaultPurpose.DISABLE_INCOGNITO_PIN -> {
-                disableIncognitoPin()
-            }
-            else -> emitMessage("Private Vault unlocked")
-        }
+        completeAuthenticatedIncognitoAction(pendingPurpose)
     }
 
     fun onBiometricFallbackToPin() {
         val s = settings.value
-        if (s.incognitoLockEnabled) {
-            if (_incognitoPinChallenge.value == null) {
-                _incognitoPinChallenge.value = IncognitoPinChallenge(IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS)
-            }
+        if (_incognitoPinChallenge.value == null) {
+            _incognitoPinChallenge.value = IncognitoPinChallenge(
+                if (isPrivateVaultConfigured(s)) IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS
+                else IncognitoVaultPurpose.SETUP_INCOGNITO_PIN
+            )
         }
     }
 
     fun exitLockedIncognitoToNormalTab() {
         val normal = _tabs.value.firstOrNull { !it.isIncognito }
-        _isIncognitoVaultLocked.value = false
+        clearPendingAuthAction()
         _incognitoPinChallenge.value = null
+        lockIncognitoVault(lockOverlayIfActive = false)
         if (normal != null) {
             setTabsAndActive(newActiveId = normal.id)
         } else {
-            openNewTab(isIncognito = false)
+            createAndActivateTab(isIncognito = false)
         }
     }
 
     fun submitIncognitoPin(pin: String) {
         val s = settings.value
-        val challenge = _incognitoPinChallenge.value ?: IncognitoPinChallenge(IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS)
+        val challenge = _incognitoPinChallenge.value ?: IncognitoPinChallenge(
+            if (isPrivateVaultConfigured(s)) IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS
+            else IncognitoVaultPurpose.SETUP_INCOGNITO_PIN
+        )
+        if (challenge.purpose == IncognitoVaultPurpose.SETUP_INCOGNITO_PIN) {
+            val trimmed = pin.trim()
+            if (trimmed.length < 4) {
+                _incognitoPinChallenge.value = challenge.copy(
+                    errorMessage = "Password / PIN must be at least 4 characters."
+                )
+                return
+            }
+            viewModelScope.launch {
+                val salt = SecurityUtils.generateSalt()
+                val hash = SecurityUtils.hashPin(trimmed, salt)
+                repository.setIncognitoPin(hash, salt)
+                failedPinAttempts = 0
+                pinLockoutUntilMs = 0L
+                _incognitoPinChallenge.value = null
+                if (pendingAuthPurpose == IncognitoVaultPurpose.OPEN_INCOGNITO_TAB ||
+                    pendingAuthPurpose == IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS
+                ) {
+                    completeAuthenticatedIncognitoAction(pendingAuthPurpose)
+                } else {
+                    clearPendingAuthAction()
+                    _incognitoUnlocked.value = activeTab.value.isIncognito
+                    _isIncognitoVaultLocked.value = false
+                }
+                emitMessage("Private tab password / PIN lock enabled")
+            }
+            return
+        }
+
         val now = System.currentTimeMillis()
         if (now < pinLockoutUntilMs) {
             val remainingSec = ((pinLockoutUntilMs - now) / 1000L).coerceAtLeast(1L)
@@ -1344,24 +1473,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             return
         }
 
-        if (SecurityUtils.verifyPin(pin, s.incognitoPinHash, s.incognitoPinSalt)) {
+        if (SecurityUtils.verifyPin(pin.trim(), s.incognitoPinHash, s.incognitoPinSalt)) {
             failedPinAttempts = 0
             pinLockoutUntilMs = 0L
-            _incognitoUnlocked.value = true
-            _isIncognitoVaultLocked.value = false
             _incognitoPinChallenge.value = null
-            when (challenge.purpose) {
-                IncognitoVaultPurpose.OPEN_INCOGNITO_TAB -> {
-                    openNewTab(isIncognito = true)
-                    emitMessage("Private Vault unlocked")
-                }
-                IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS -> {
-                    emitMessage("Private Vault unlocked")
-                }
-                IncognitoVaultPurpose.DISABLE_INCOGNITO_PIN -> {
-                    disableIncognitoPin()
-                }
-            }
+            completeAuthenticatedIncognitoAction(challenge.purpose)
         } else {
             failedPinAttempts++
             if (failedPinAttempts >= 5) {
@@ -1373,30 +1489,82 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             } else {
                 val left = 5 - failedPinAttempts
                 _incognitoPinChallenge.value = challenge.copy(
-                    errorMessage = "Incorrect PIN ($left attempts remaining)."
+                    errorMessage = "Incorrect password / PIN ($left attempts remaining)."
                 )
             }
         }
     }
 
+    private fun completeAuthenticatedIncognitoAction(purpose: IncognitoVaultPurpose?) {
+        val targetPurpose = if (purpose == IncognitoVaultPurpose.CHANGE_INCOGNITO_PIN ||
+            purpose == IncognitoVaultPurpose.DISABLE_INCOGNITO_PIN
+        ) {
+            purpose
+        } else {
+            pendingAuthPurpose ?: purpose
+        }
+        val targetTabId = pendingAuthTabId
+        val targetUrl = pendingAuthUrl
+        val targetParentTabId = pendingAuthParentTabId
+        clearPendingAuthAction()
+
+        when (targetPurpose) {
+            IncognitoVaultPurpose.OPEN_INCOGNITO_TAB -> {
+                _incognitoUnlocked.value = true
+                _isIncognitoVaultLocked.value = false
+                createAndActivateTab(
+                    isIncognito = true,
+                    initialUrl = targetUrl,
+                    parentTabId = targetParentTabId
+                )
+                emitMessage("Private Vault unlocked")
+            }
+            IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS -> {
+                _incognitoUnlocked.value = true
+                _isIncognitoVaultLocked.value = false
+                if (targetTabId != null &&
+                    targetTabId != _activeTabId.value &&
+                    _tabs.value.any { it.id == targetTabId }
+                ) {
+                    selectTab(targetTabId)
+                }
+                emitMessage("Private Vault unlocked")
+            }
+            IncognitoVaultPurpose.CHANGE_INCOGNITO_PIN -> {
+                _incognitoPinChallenge.value = IncognitoPinChallenge(IncognitoVaultPurpose.SETUP_INCOGNITO_PIN)
+            }
+            IncognitoVaultPurpose.DISABLE_INCOGNITO_PIN -> {
+                disableIncognitoPin()
+            }
+            else -> {
+                _incognitoUnlocked.value = true
+                _isIncognitoVaultLocked.value = false
+                emitMessage("Private Vault unlocked")
+            }
+        }
+    }
+
     fun dismissIncognitoPinChallenge() {
+        clearPendingAuthAction()
         _incognitoPinChallenge.value = null
     }
 
     fun setupIncognitoPin(pin: String) {
-        if (pin.length < 4) {
-            emitMessage("PIN must be at least 4 digits")
+        val trimmed = pin.trim()
+        if (trimmed.length < 4) {
+            emitMessage("Password / PIN must be at least 4 characters")
             return
         }
         viewModelScope.launch {
             val salt = SecurityUtils.generateSalt()
-            val hash = SecurityUtils.hashPin(pin, salt)
+            val hash = SecurityUtils.hashPin(trimmed, salt)
             repository.setIncognitoPin(hash, salt)
             failedPinAttempts = 0
             pinLockoutUntilMs = 0L
-            _incognitoUnlocked.value = true
+            // Keep Private Vault locked on normal tabs so next Private entry immediately requires verification
+            _incognitoUnlocked.value = activeTab.value.isIncognito
             _isIncognitoVaultLocked.value = false
-            emitMessage("Private tab PIN lock enabled")
+            emitMessage("Private tab password / PIN lock enabled")
         }
     }
 
@@ -1404,9 +1572,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         repository.clearIncognitoPin()
         failedPinAttempts = 0
         pinLockoutUntilMs = 0L
-        _incognitoUnlocked.value = true
+        _incognitoUnlocked.value = activeTab.value.isIncognito
         _isIncognitoVaultLocked.value = false
-        emitMessage("Private tab PIN lock disabled")
+        emitMessage("Private tab PIN reset — new PIN required on next Private access")
     }
 
     // VPN Controls
@@ -1513,8 +1681,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 @Suppress("DEPRECATION")
                 ctx.packageManager.getPackageInfo(ctx.packageName, 0)
             }
-            info.versionName ?: "1.0.5"
-        }.getOrDefault("1.0.5")
+            info.versionName ?: "1.0.6"
+        }.getOrDefault("1.0.6")
     }
 
     fun checkForAppUpdates(silent: Boolean = false) {
@@ -1603,8 +1771,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun updateTab(tabId: String, transform: (BrowserTab) -> BrowserTab) {
         synchronized(tabStateLock) {
-            val updated = _tabs.value.map { if (it.id == tabId) transform(it) else it }
-            setTabsAndActive(newTabs = updated)
+            val current = _tabs.value
+            var changed = false
+            val updated = current.map { tab ->
+                if (tab.id == tabId) {
+                    val next = transform(tab)
+                    if (next != tab) changed = true
+                    next
+                } else {
+                    tab
+                }
+            }
+            if (changed) {
+                setTabsAndActive(newTabs = updated)
+            }
         }
     }
 
@@ -1696,6 +1876,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (acc != null) {
                 emitMessage("Switched to ${acc.displayName}")
                 onSuccess()
+            } else {
+                _accountAuthError.value = "Please enter your password to sign in to this account."
             }
         }
     }

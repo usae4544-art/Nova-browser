@@ -135,14 +135,18 @@ class BrowserRepository(
         if (clean.isBlank()) {
             return Result.failure(IllegalArgumentException("Enter your email or username."))
         }
+        if (password.isBlank()) {
+            return Result.failure(IllegalArgumentException("Enter your password."))
+        }
         val existing = database.userAccountDao().getByEmail(clean)
             ?: database.userAccountDao().getByUsername(clean)
             ?: return Result.failure(IllegalArgumentException("No account found for \"$clean\". Create an account first."))
 
-        if (existing.passwordHash.isNotBlank()) {
-            if (!SecurityUtils.verifyPassword(password, existing.passwordHash, existing.passwordSalt)) {
-                return Result.failure(IllegalArgumentException("Incorrect password. Please try again."))
-            }
+        if (existing.passwordHash.isBlank() || existing.passwordSalt.isBlank()) {
+            return Result.failure(IllegalArgumentException("This account uses Google Sign-In and has no password set."))
+        }
+        if (!SecurityUtils.verifyPassword(password, existing.passwordHash, existing.passwordSalt)) {
+            return Result.failure(IllegalArgumentException("Incorrect password. Please try again."))
         }
         database.userAccountDao().logoutAll()
         val updated = existing.copy(isLoggedIn = true)
@@ -152,6 +156,9 @@ class BrowserRepository(
 
     suspend fun switchActiveAccount(userId: String): UserAccountEntity? {
         val target = database.userAccountDao().getById(userId) ?: return null
+        if (target.passwordHash.isNotBlank() && !target.isLoggedIn) {
+            return null
+        }
         database.userAccountDao().logoutAll()
         database.userAccountDao().setLoggedIn(userId)
         return target.copy(isLoggedIn = true)

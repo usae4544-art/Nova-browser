@@ -62,7 +62,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,6 +75,7 @@ import com.example.ui.components.IphoneLiquidGlassPill
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.LiquidProgressBar
 import com.example.ui.components.LocalSakugaVfx
+import com.example.ui.components.rememberSakugaTypewriterTracker
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.LocalNovaGlassColors
 import com.example.ui.theme.MintSecure
@@ -98,13 +101,23 @@ fun ReviewsScreen(
     val scope = rememberCoroutineScope()
 
     var selectedRating by remember { mutableIntStateOf(ownReview?.rating ?: 5) }
-    var commentText by remember { mutableStateOf(ownReview?.comment.orEmpty()) }
+    var commentText by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text = ownReview?.comment.orEmpty(),
+                selection = TextRange(ownReview?.comment.orEmpty().length)
+            )
+        )
+    }
     var submitButtonCenter by remember { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(ownReview) {
         if (ownReview != null) {
             selectedRating = ownReview.rating
-            commentText = ownReview.comment
+            commentText = TextFieldValue(
+                text = ownReview.comment,
+                selection = TextRange(ownReview.comment.length)
+            )
         }
     }
 
@@ -355,7 +368,7 @@ fun ReviewsScreen(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         // Frosted Glass Review Comment Field with Typing Sakuga Trigger
-                        var commentBoxCenter by remember { mutableStateOf(Offset.Zero) }
+                        val typewriter = rememberSakugaTypewriterTracker(commentText.text)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -369,10 +382,9 @@ fun ReviewsScreen(
                                     ),
                                     shape = RoundedCornerShape(16.dp)
                                 )
-                                .onGloballyPositioned { commentBoxCenter = it.boundsInRoot().center }
                                 .padding(12.dp)
                         ) {
-                            if (commentText.isEmpty()) {
+                            if (commentText.text.isEmpty()) {
                                 Text(
                                     text = "Write your feedback, feature wishes, or experience...",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -382,11 +394,12 @@ fun ReviewsScreen(
                             BasicTextField(
                                 value = commentText,
                                 onValueChange = { next ->
-                                    if (next.length <= 500) {
+                                    if (next.text.length <= 500) {
+                                        typewriter.onValueChange(previousText = commentText.text, next = next)
                                         commentText = next
-                                        sakugaVfx?.triggerTypewriterKeyAccent(commentBoxCenter)
                                     }
                                 },
+                                onTextLayout = { typewriter.onTextLayout(it) },
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                                     color = MaterialTheme.colorScheme.onSurface
                                 ),
@@ -394,6 +407,7 @@ fun ReviewsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 60.dp)
+                                    .onGloballyPositioned { typewriter.onPositioned(it) }
                                     .testTag("review_comment_input")
                             )
                         }
@@ -406,7 +420,7 @@ fun ReviewsScreen(
                                 .padding(top = 8.dp)
                         ) {
                             Text(
-                                text = "${commentText.length}/500",
+                                text = "${commentText.text.length}/500",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -433,7 +447,7 @@ fun ReviewsScreen(
                                 Button(
                                     onClick = {
                                         sakugaVfx?.triggerImpactBurst(submitButtonCenter)
-                                        onSubmitReview(selectedRating, commentText)
+                                        onSubmitReview(selectedRating, commentText.text)
                                     },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = glass.accentStart,

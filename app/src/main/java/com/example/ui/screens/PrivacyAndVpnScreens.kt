@@ -884,7 +884,6 @@ fun VpnSettingsScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = {
-                                onSuppressNextBackgroundLock()
                                 val intent = protonLaunchIntent ?: wireguardLaunchIntent ?: Intent(
                                     Intent.ACTION_VIEW,
                                     Uri.parse("https://protonvpn.com/download-android")

@@ -82,6 +82,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.example.ui.components.LocalSakugaVfx
+import com.example.ui.components.rememberSakugaTypewriterTracker
 import com.example.ui.components.sakugaSquashScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -89,8 +90,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -145,13 +148,13 @@ fun NovaHomeScreen(
     val scrollState = rememberScrollState()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    var homeQuery by remember { mutableStateOf("") }
+    var homeQuery by remember { mutableStateOf(TextFieldValue("")) }
     var showAddShortcutDialog by remember { mutableStateOf(false) }
     var shortcutToDelete by remember { mutableStateOf<ShortcutEntity?>(null) }
 
-    // Breathing luminous pulse for Stealth / NOVA emblem
+    // Breathing luminous pulse for Stealth / NOVA emblem (read inside graphicsLayer so Home doesn't recompose per frame)
     val infiniteTransition = rememberInfiniteTransition(label = "emblem_pulse")
-    val pulseScale by infiniteTransition.animateFloat(
+    val pulseScaleState = infiniteTransition.animateFloat(
         initialValue = 0.96f,
         targetValue = 1.07f,
         animationSpec = infiniteRepeatable(
@@ -162,12 +165,12 @@ fun NovaHomeScreen(
     )
 
     fun submitHomeSearch() {
-        val q = homeQuery.trim()
+        val q = homeQuery.text.trim()
         if (q.isNotEmpty()) {
             keyboardController?.hide()
             focusManager.clearFocus()
             onNavigate(q)
-            homeQuery = ""
+            homeQuery = TextFieldValue("")
         }
     }
 
@@ -193,42 +196,46 @@ fun NovaHomeScreen(
                     .padding(horizontal = 18.dp)
             ) {
             // Soft Breathing Emblem
+            val haloBrush = remember(isIncognito, glass.accentStart) {
+                Brush.radialGradient(
+                    listOf(
+                        (if (isIncognito) IncognitoAccent else glass.accentStart).copy(alpha = 0.16f),
+                        Color.Transparent
+                    )
+                )
+            }
+            val emblemBgBrush = remember(glass.glassSurface, glass.glassSurfaceStrong) {
+                Brush.linearGradient(listOf(glass.glassSurface, glass.glassSurfaceStrong))
+            }
+            val emblemBorderBrush = remember(glass.accentStart, glass.accentEnd) {
+                Brush.linearGradient(
+                    listOf(
+                        glass.accentStart.copy(alpha = 0.35f),
+                        glass.accentEnd.copy(alpha = 0.30f)
+                    )
+                )
+            }
             Box(contentAlignment = Alignment.Center) {
                 Box(
                     modifier = Modifier
                         .size(92.dp)
-                        .scale(pulseScale)
+                        .graphicsLayer {
+                            val s = pulseScaleState.value
+                            scaleX = s
+                            scaleY = s
+                        }
                         .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(
-                                    (if (isIncognito) IncognitoAccent else glass.accentStart).copy(alpha = 0.16f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
+                        .background(haloBrush)
                 )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(74.dp)
                         .clip(RoundedCornerShape(24.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    glass.glassSurface,
-                                    glass.glassSurfaceStrong
-                                )
-                            )
-                        )
+                        .background(emblemBgBrush)
                         .border(
                             width = 1.dp,
-                            brush = Brush.linearGradient(
-                                listOf(
-                                    glass.accentStart.copy(alpha = 0.35f),
-                                    glass.accentEnd.copy(alpha = 0.30f)
-                                )
-                            ),
+                            brush = emblemBorderBrush,
                             shape = RoundedCornerShape(24.dp)
                         )
                 ) {
@@ -270,7 +277,6 @@ fun NovaHomeScreen(
             val sakugaVfx = LocalSakugaVfx.current
             var shieldPillCenter by remember { mutableStateOf(Offset.Zero) }
             var reviewsPillCenter by remember { mutableStateOf(Offset.Zero) }
-            var homeSearchCenter by remember { mutableStateOf(Offset.Zero) }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -367,11 +373,13 @@ fun NovaHomeScreen(
 
                     Spacer(modifier = Modifier.width(10.dp))
 
+                    val typewriter = rememberSakugaTypewriterTracker(homeQuery.text)
+
                     Box(
                         modifier = Modifier.weight(1f),
                         contentAlignment = Alignment.CenterStart
                     ) {
-                        if (homeQuery.isEmpty()) {
+                        if (homeQuery.text.isEmpty()) {
                             Text(
                                 text = if (isIncognito) {
                                     "Search privately via ${searchEngine.displayName}"
@@ -387,9 +395,10 @@ fun NovaHomeScreen(
                         BasicTextField(
                             value = homeQuery,
                             onValueChange = { next ->
+                                typewriter.onValueChange(previousText = homeQuery.text, next = next)
                                 homeQuery = next
-                                sakugaVfx?.triggerTypewriterKeyAccent(homeSearchCenter)
                             },
+                            onTextLayout = { typewriter.onTextLayout(it) },
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 color = MaterialTheme.colorScheme.onSurface
@@ -403,16 +412,16 @@ fun NovaHomeScreen(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .onGloballyPositioned { homeSearchCenter = it.boundsInRoot().center }
+                                .onGloballyPositioned { typewriter.onPositioned(it) }
                                 .testTag("home_search_input")
                         )
                     }
 
-                    if (homeQuery.isNotEmpty()) {
+                    if (homeQuery.text.isNotEmpty()) {
                         GlassIconButton(
                             icon = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.cd_clear_search),
-                            onClick = { homeQuery = "" },
+                            onClick = { homeQuery = TextFieldValue("") },
                             iconSize = 18.dp,
                             testTagName = "home_search_clear"
                         )

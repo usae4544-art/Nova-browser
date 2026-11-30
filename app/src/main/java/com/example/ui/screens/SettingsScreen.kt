@@ -29,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InstallMobile
@@ -117,7 +116,6 @@ fun SettingsScreen(
     onSetIncognitoBiometric: (Boolean) -> Unit,
     onSetupIncognitoPin: (String) -> Unit,
     onRequestDisableIncognitoPin: () -> Unit,
-    onClearAllBrowsingData: () -> Unit,
     onOpenAdBlockDashboard: () -> Unit,
     onOpenVpnSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
@@ -131,7 +129,6 @@ fun SettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var homepageInput by remember(settings.customHomepageUrl) { mutableStateOf(settings.customHomepageUrl) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
-    var showClearDataDialog by remember { mutableStateOf(false) }
     var canInstallUnknownApps by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -330,34 +327,29 @@ fun SettingsScreen(
                         onCheckedChange = onSetIncognitoBiometric
                     )
 
+                    val hasPinSet = settings.incognitoLockEnabled && settings.incognitoPinHash.isNotBlank()
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    OutlinedButton(
+                        onClick = {
+                            if (hasPinSet) onRequestDisableIncognitoPin()
+                            else showPinSetupDialog = true
+                        },
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .testTag("incognito_pin_button")
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                if (settings.incognitoLockEnabled) onRequestDisableIncognitoPin()
-                                else showPinSetupDialog = true
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("incognito_pin_button")
-                        ) {
-                            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (settings.incognitoLockEnabled) "Remove PIN" else "Lock Private Tabs")
-                        }
-                        OutlinedButton(
-                            onClick = { showClearDataDialog = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("clear_browsing_data_button")
-                        ) {
-                            Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = CoralDanger, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Clear Data")
-                        }
+                        Icon(
+                            Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (hasPinSet) "Reset PIN" else "Set PIN",
+                            maxLines = 1
+                        )
                     }
                 }
             }
@@ -566,8 +558,8 @@ fun SettingsScreen(
                                 @Suppress("DEPRECATION")
                                 context.packageManager.getPackageInfo(context.packageName, 0)
                             }
-                            pkg.versionName ?: "1.0.5"
-                        }.getOrDefault("1.0.5")
+                            pkg.versionName ?: "1.0.6"
+                        }.getOrDefault("1.0.6")
                     }
                     Text(
                         text = "Nova Browser v$installedVersion",
@@ -603,30 +595,30 @@ fun SettingsScreen(
         var error by remember { mutableStateOf<String?>(null) }
 
         LiquidGlassModalDialog(onDismissRequest = { showPinSetupDialog = false }) {
-            Text("Set Private Tab PIN", style = MaterialTheme.typography.titleLarge)
+            Text("Set Private Tab Password / PIN", style = MaterialTheme.typography.titleLarge)
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Your PIN is stored using salted iterative SHA-256 hashing and never saved in plaintext.",
+                text = "Stored using salted iterative SHA-256 hashing and never saved in plaintext.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedTextField(
                 value = pin,
-                onValueChange = { if (it.length <= 8) pin = it.filter(Char::isDigit) },
-                label = { Text("Enter PIN (4–8 digits)") },
+                onValueChange = { if (it.length <= 32) { pin = it; error = null } },
+                label = { Text("Enter Password or PIN (min 4 chars)") },
                 visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(10.dp))
             OutlinedTextField(
                 value = confirmPin,
-                onValueChange = { if (it.length <= 8) confirmPin = it.filter(Char::isDigit) },
-                label = { Text("Confirm PIN") },
+                onValueChange = { if (it.length <= 32) { confirmPin = it; error = null } },
+                label = { Text("Confirm Password or PIN") },
                 visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -647,11 +639,12 @@ fun SettingsScreen(
                 }
                 Button(
                     onClick = {
+                        val trimmed = pin.trim()
                         when {
-                            pin.length < 4 -> error = "PIN must be at least 4 digits."
-                            pin != confirmPin -> error = "PINs do not match."
+                            trimmed.length < 4 -> error = "Password / PIN must be at least 4 characters."
+                            trimmed != confirmPin.trim() -> error = "Passwords / PINs do not match."
                             else -> {
-                                onSetupIncognitoPin(pin)
+                                onSetupIncognitoPin(trimmed)
                                 showPinSetupDialog = false
                             }
                         }
@@ -659,39 +652,6 @@ fun SettingsScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Enable Lock")
-                }
-            }
-        }
-    }
-
-    if (showClearDataDialog) {
-        LiquidGlassModalDialog(onDismissRequest = { showClearDataDialog = false }) {
-            Text("Clear All Browsing Data?", style = MaterialTheme.typography.titleLarge)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Removes browsing history, WebView cache, site cookies, and WebStorage.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                TextButton(
-                    onClick = { showClearDataDialog = false },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Cancel")
-                }
-                Button(
-                    onClick = {
-                        onClearAllBrowsingData()
-                        showClearDataDialog = false
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Clear Now")
                 }
             }
         }

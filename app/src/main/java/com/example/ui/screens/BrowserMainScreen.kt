@@ -109,7 +109,9 @@ import kotlin.math.roundToInt
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import kotlinx.coroutines.flow.StateFlow
 import com.example.data.local.ShortcutEntity
 import com.example.data.preferences.BrowserSettings
 import com.example.engine.AdBlockStats
@@ -123,6 +125,7 @@ import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.LiquidProgressBar
 import com.example.ui.components.LocalSakugaVfx
 import com.example.ui.components.NovaWallpaperBackground
+import com.example.ui.components.rememberSakugaTypewriterTracker
 import com.example.ui.components.sakugaSquashScale
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CoralDanger
@@ -138,8 +141,8 @@ fun BrowserMainScreen(
     tabCount: Int,
     hasPreviousTabInHistory: Boolean,
     settings: BrowserSettings,
-    shortcuts: List<ShortcutEntity>,
-    adBlockStats: AdBlockStats,
+    shortcutsFlow: StateFlow<List<ShortcutEntity>>,
+    adBlockStatsFlow: StateFlow<AdBlockStats>,
     vpnState: VpnRuntimeState,
     chromiumInfo: ChromiumEngineInfo,
     findInPage: FindInPageState,
@@ -148,6 +151,7 @@ fun BrowserMainScreen(
     fullscreenVideoView: View?,
     webViewManager: TabWebViewManager,
     hasOverlayOpen: Boolean = false,
+    hideWebContent: Boolean = false,
     onNavigate: (String) -> Unit,
     onBack: () -> Unit,
     onHome: () -> Unit,
@@ -245,7 +249,7 @@ fun BrowserMainScreen(
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "overlay_content_blur"
     )
-    val overlayDepthScale by animateFloatAsState(
+    val overlayDepthScaleState = animateFloatAsState(
         targetValue = if (hasOverlayOpen) 0.968f else 1f,
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "overlay_depth_scale"
@@ -257,9 +261,9 @@ fun BrowserMainScreen(
     }
     val glassTheme = LocalNovaGlassColors.current
     var webBackdropBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    DisposableEffect(hasOverlayOpen, activeTab.id, activeTab.isHome, glassTheme.isDark) {
+    DisposableEffect(hasOverlayOpen, hideWebContent, activeTab.id, activeTab.isHome, glassTheme.isDark) {
         var active = true
-        if (hasOverlayOpen && !activeTab.isHome) {
+        if (hasOverlayOpen && !hideWebContent && !activeTab.isHome) {
             val window = (view.context as? Activity)?.window
             val fallback = if (glassTheme.isDark) {
                 android.graphics.Color.parseColor("#0A0E1B")
@@ -285,10 +289,12 @@ fun BrowserMainScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        NovaWallpaperBackground(
-            isIncognito = activeTab.isIncognito,
-            backdropBlur = if (hasOverlayOpen) 20.dp else 0.dp
-        )
+        if (activeTab.isHome || hasOverlayOpen || hideWebContent) {
+            NovaWallpaperBackground(
+                isIncognito = activeTab.isIncognito,
+                backdropBlur = if (hasOverlayOpen) 20.dp else 0.dp
+            )
+        }
 
         // Smooth GPU-safe Liquid Crossfade between NOVA Home and Full-Bleed Live Webpage
         // (avoids offscreen scale RenderNode layers over AndroidView(WebView) & video surfaces)
@@ -302,21 +308,24 @@ fun BrowserMainScreen(
             modifier = Modifier.fillMaxSize()
         ) { showingHome ->
             if (showingHome) {
+                val homeShortcuts by shortcutsFlow.collectAsStateWithLifecycle()
+                val homeAdBlockStats by adBlockStatsFlow.collectAsStateWithLifecycle()
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = overlayDepthScale
-                            scaleY = overlayDepthScale
+                            val s = overlayDepthScaleState.value
+                            scaleX = s
+                            scaleY = s
                         }
                         .then(overlayBlurModifier)
                 ) {
                     NovaHomeScreen(
                         isIncognito = activeTab.isIncognito,
                         searchEngine = settings.searchEngine,
-                        shortcuts = shortcuts,
+                        shortcuts = homeShortcuts,
                         adBlockEnabled = settings.adBlockEnabled,
-                        adBlockStats = adBlockStats,
+                        adBlockStats = homeAdBlockStats,
                         vpnState = vpnState,
                         chromiumInfo = chromiumInfo,
                         topContentPadding = if (isFullscreenMode || !settings.showTopBar) 16.dp else 72.dp,
@@ -344,41 +353,15 @@ fun BrowserMainScreen(
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
                 ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            FrameLayout(ctx).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                            }
-                        },
-                        update = { container ->
-                            val wv = webViewManager.getOrCreateWebView(
-                                context = container.context,
-                                tabId = activeTab.id,
-                                isIncognito = activeTab.isIncognito,
-                                desktopMode = activeTab.desktopMode
-                            )
-                            if (wv.parent !== container) {
-                                (wv.parent as? ViewGroup)?.removeView(wv)
-                                container.removeAllViews()
-                                container.addView(
-                                    wv,
-                                    FrameLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
-                                )
-                            }
-                            if (wv.url.isNullOrBlank() && activeTab.url.startsWith("http")) {
-                                webViewManager.loadUrl(activeTab.id, activeTab.url)
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("chromium_webview_container")
+                if (!hideWebContent) {
+                    WebViewHost(
+                        tabId = activeTab.id,
+                        tabUrl = activeTab.url,
+                        isIncognito = activeTab.isIncognito,
+                        desktopMode = activeTab.desktopMode,
+                        webViewManager = webViewManager
                     )
+                }
 
                     // Subtle soft feathered fade only under the Android status bar icons
                     Box(
@@ -510,8 +493,9 @@ fun BrowserMainScreen(
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .graphicsLayer {
-                    scaleX = overlayDepthScale
-                    scaleY = overlayDepthScale
+                    val s = overlayDepthScaleState.value
+                    scaleX = s
+                    scaleY = s
                 }
                 .then(overlayBlurModifier)
         ) {
@@ -618,8 +602,9 @@ fun BrowserMainScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 12.dp)
                 .graphicsLayer {
-                    scaleX = overlayDepthScale
-                    scaleY = overlayDepthScale
+                    val s = overlayDepthScaleState.value
+                    scaleX = s
+                    scaleY = s
                 }
                 .then(overlayBlurModifier)
         ) {
@@ -724,6 +709,62 @@ fun BrowserMainScreen(
 }
 
 @Composable
+private fun WebViewHost(
+    tabId: String,
+    tabUrl: String,
+    isIncognito: Boolean,
+    desktopMode: Boolean,
+    webViewManager: TabWebViewManager
+) {
+    val desiredKey = remember(tabId, isIncognito, desktopMode) {
+        Triple(tabId, isIncognito, desktopMode)
+    }
+    AndroidView(
+        factory = { ctx ->
+            FrameLayout(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            }
+        },
+        update = { container ->
+            if (container.tag == desiredKey && container.childCount > 0) {
+                val attached = container.getChildAt(0) as? android.webkit.WebView
+                if (attached != null && attached.url.isNullOrBlank() && tabUrl.startsWith("http")) {
+                    webViewManager.loadUrl(tabId, tabUrl)
+                }
+                return@AndroidView
+            }
+            val wv = webViewManager.getOrCreateWebView(
+                context = container.context,
+                tabId = tabId,
+                isIncognito = isIncognito,
+                desktopMode = desktopMode
+            )
+            if (wv.parent !== container) {
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                container.removeAllViews()
+                container.addView(
+                    wv,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+            container.tag = desiredKey
+            if (wv.url.isNullOrBlank() && tabUrl.startsWith("http")) {
+                webViewManager.loadUrl(tabId, tabUrl)
+            }
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("chromium_webview_container")
+    )
+}
+
+@Composable
 private fun TopLiquidOmnibox(
     activeTab: BrowserTab,
     omniboxValue: TextFieldValue,
@@ -792,15 +833,16 @@ private fun TopLiquidOmnibox(
                         )
                     }
 
-                    val sakugaVfx = LocalSakugaVfx.current
-                    var omniboxInputCenter by remember { mutableStateOf(Offset.Zero) }
+                    val displayedValue = if (isFocused) omniboxValue else TextFieldValue("")
+                    val typewriter = rememberSakugaTypewriterTracker(displayedValue.text)
 
                     BasicTextField(
-                        value = if (isFocused) omniboxValue else TextFieldValue(""),
+                        value = displayedValue,
                         onValueChange = { next ->
-                            sakugaVfx?.triggerTypewriterKeyAccent(omniboxInputCenter)
+                            typewriter.onValueChange(previousText = displayedValue.text, next = next)
                             onValueChange(next)
                         },
+                        onTextLayout = { typewriter.onTextLayout(it) },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.onSurface
@@ -812,10 +854,25 @@ private fun TopLiquidOmnibox(
                             onSearch = { onSubmit() },
                             onDone = { onSubmit() }
                         ),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                contentAlignment = Alignment.CenterStart,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 44.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onGloballyPositioned { typewriter.onPositioned(it) }
+                                ) {
+                                    innerTextField()
+                                }
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 44.dp)
-                            .onGloballyPositioned { omniboxInputCenter = it.boundsInRoot().center }
                             .onFocusChanged { onFocusChanged(it.isFocused) }
                             .testTag("omnibox_input")
                     )

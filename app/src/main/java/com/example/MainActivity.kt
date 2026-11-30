@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -164,23 +165,11 @@ fun NovaBrowserApp(
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
     val hasPreviousTabInHistory by viewModel.hasPreviousTabInHistory.collectAsStateWithLifecycle()
     val activeOverlay by viewModel.activeOverlay.collectAsStateWithLifecycle()
-    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
-    val history by viewModel.history.collectAsStateWithLifecycle()
-    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
-    val quickNotes by viewModel.quickNotes.collectAsStateWithLifecycle()
-    val adBlockRules by viewModel.adBlockRules.collectAsStateWithLifecycle()
-    val shortcuts by viewModel.shortcuts.collectAsStateWithLifecycle()
-    val siteNotificationRules by viewModel.siteNotificationRules.collectAsStateWithLifecycle()
-    val reviews by viewModel.reviews.collectAsStateWithLifecycle()
-    val ownReview by viewModel.ownReview.collectAsStateWithLifecycle()
     val userAccount by viewModel.userAccount.collectAsStateWithLifecycle()
-    val savedAccounts by viewModel.allAccounts.collectAsStateWithLifecycle()
     val googleWebSignedIn by viewModel.googleWebSignedIn.collectAsStateWithLifecycle()
     val googleDetectedEmail by viewModel.googleDetectedEmail.collectAsStateWithLifecycle()
     val accountAuthError by viewModel.accountAuthError.collectAsStateWithLifecycle()
-    val adBlockStats by viewModel.adBlockStats.collectAsStateWithLifecycle()
     val vpnState by viewModel.vpnState.collectAsStateWithLifecycle()
-    val vpnPublicIp by viewModel.vpnPublicIp.collectAsStateWithLifecycle()
     val findInPage by viewModel.findInPage.collectAsStateWithLifecycle()
     val isFullscreen by viewModel.isFullscreenMode.collectAsStateWithLifecycle()
     val fullscreenVideoView by viewModel.fullscreenVideoView.collectAsStateWithLifecycle()
@@ -224,9 +213,10 @@ fun NovaBrowserApp(
     }
 
     // Enterprise privacy: block screenshots, screen capture & Recent Apps preview in Stealth Vault (Incognito)
-    LaunchedEffect(activeTab.isIncognito) {
+    val protectScreen = activeTab.isIncognito || (activeOverlay == BrowserOverlay.TabSwitcher && incognitoUnlocked)
+    LaunchedEffect(protectScreen) {
         val window = (context as? Activity)?.window ?: return@LaunchedEffect
-        if (activeTab.isIncognito) {
+        if (protectScreen) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -319,30 +309,10 @@ fun NovaBrowserApp(
         }
     }
 
-    val isCurrentBookmarked = remember(bookmarks, activeTab.url) {
-        bookmarks.any { it.url == activeTab.url }
-    }
-
-    val currentHostAllowlisted = remember(adBlockRules, activeTab.url) {
-        val host = UrlResolver.extractHost(activeTab.url).removePrefix("www.")
-        host.isNotBlank() && viewModel.adBlockEngine.isHostAllowlisted(host)
-    }
-
     NovaBrowserTheme(
         themeMode = settings.themeMode,
         isIncognito = activeTab.isIncognito
     ) {
-        // Keep Menu scrim subtle so the 18dp blurred homepage/website glows visibly behind it
-        val overlayScrimAlpha by animateFloatAsState(
-            targetValue = when (activeOverlay) {
-                BrowserOverlay.None -> 0f
-                BrowserOverlay.Menu -> if (effectiveDarkTheme) 0.22f else 0.14f
-                else -> 0.34f
-            },
-            animationSpec = tween(durationMillis = 220),
-            label = "glass_overlay_scrim"
-        )
-
         val sakugaVfx = rememberSakugaVfxController()
 
         CompositionLocalProvider(LocalSakugaVfx provides sakugaVfx) {
@@ -352,8 +322,8 @@ fun NovaBrowserApp(
                 tabCount = tabs.size,
                 hasPreviousTabInHistory = hasPreviousTabInHistory,
                 settings = settings,
-                shortcuts = shortcuts,
-                adBlockStats = adBlockStats,
+                shortcutsFlow = viewModel.shortcuts,
+                adBlockStatsFlow = viewModel.adBlockStats,
                 vpnState = vpnState,
                 chromiumInfo = viewModel.chromiumInfo,
                 findInPage = findInPage,
@@ -372,6 +342,7 @@ fun NovaBrowserApp(
                     pendingUnknownSourcesInstall != null ||
                     pendingSignatureConflict != null ||
                     availableAppUpdate != null,
+                hideWebContent = isIncognitoVaultLocked && activeTab.isIncognito,
                 onNavigate = viewModel::navigateActiveTab,
                 onBack = viewModel::goBack,
                 onHome = { viewModel.goHome() },
@@ -400,20 +371,10 @@ fun NovaBrowserApp(
                 onExitFullscreenVideo = viewModel::exitFullscreenVideo
             )
 
-            if (activeOverlay != BrowserOverlay.None || overlayScrimAlpha > 0.005f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            (if (effectiveDarkTheme) Color(0xFF030712) else Color(0xFF0F172A))
-                                .copy(alpha = overlayScrimAlpha)
-                        )
-                        .then(
-                            if (activeOverlay != BrowserOverlay.None) Modifier.consumeAllTouches()
-                            else Modifier
-                        )
-                )
-            }
+            OverlayScrimLayer(
+                activeOverlay = activeOverlay,
+                effectiveDarkTheme = effectiveDarkTheme
+            )
 
             // Smooth Animated Liquid Glass Overlay Transitions
             AnimatedContent(
@@ -458,17 +419,24 @@ fun NovaBrowserApp(
                         TabSwitcherScreen(
                             tabs = tabs,
                             activeTabId = activeTab.id,
-                            incognitoLockEnabled = settings.incognitoLockEnabled,
+                            incognitoLockEnabled = settings.incognitoLockEnabled && settings.incognitoPinHash.isNotBlank(),
                             incognitoUnlocked = incognitoUnlocked,
+                            incognitoPinChallengeOpen = incognitoPinChallenge != null,
                             onSelectTab = viewModel::selectTab,
                             onCloseTab = viewModel::closeTab,
                             onNewTab = { incognito -> viewModel.openNewTab(isIncognito = incognito) },
                             onCloseAll = viewModel::closeAllTabs,
                             onRequestUnlockIncognito = viewModel::requestUnlockIncognitoSection,
+                            onSwitchToNormalSection = viewModel::onTabSwitcherNormalSectionSelected,
                             onDismiss = viewModel::closeOverlay
                         )
                     }
                     BrowserOverlay.Menu -> {
+                        val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+                        val adBlockStats by viewModel.adBlockStats.collectAsStateWithLifecycle()
+                        val isCurrentBookmarked = remember(bookmarks, activeTab.url) {
+                            bookmarks.any { it.url == activeTab.url }
+                        }
                         BrowserMenuOverlay(
                             activeTab = activeTab,
                             tabCount = tabs.size,
@@ -544,6 +512,7 @@ fun NovaBrowserApp(
                         )
                     }
                     BrowserOverlay.Bookmarks -> {
+                        val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
                         BookmarksScreen(
                             bookmarks = bookmarks,
                             isIncognito = activeTab.isIncognito,
@@ -553,6 +522,7 @@ fun NovaBrowserApp(
                         )
                     }
                     BrowserOverlay.History -> {
+                        val history by viewModel.history.collectAsStateWithLifecycle()
                         HistoryScreen(
                             history = history,
                             isIncognito = activeTab.isIncognito,
@@ -563,6 +533,7 @@ fun NovaBrowserApp(
                         )
                     }
                     BrowserOverlay.Downloads -> {
+                        val downloads by viewModel.downloads.collectAsStateWithLifecycle()
                         DownloadsScreen(
                             downloads = downloads,
                             isIncognito = activeTab.isIncognito,
@@ -577,6 +548,12 @@ fun NovaBrowserApp(
                         )
                     }
                     BrowserOverlay.AdBlockDashboard -> {
+                        val adBlockStats by viewModel.adBlockStats.collectAsStateWithLifecycle()
+                        val adBlockRules by viewModel.adBlockRules.collectAsStateWithLifecycle()
+                        val currentHostAllowlisted = remember(adBlockRules, activeTab.url) {
+                            val host = UrlResolver.extractHost(activeTab.url).removePrefix("www.")
+                            host.isNotBlank() && viewModel.adBlockEngine.isHostAllowlisted(host)
+                        }
                         AdBlockDashboardScreen(
                             adBlockEnabled = settings.adBlockEnabled,
                             trackerBlockEnabled = settings.trackerBlockEnabled,
@@ -595,6 +572,7 @@ fun NovaBrowserApp(
                         )
                     }
                     BrowserOverlay.VpnSettings -> {
+                        val vpnPublicIp by viewModel.vpnPublicIp.collectAsStateWithLifecycle()
                         VpnSettingsScreen(
                             vpnState = vpnState,
                             savedDns = settings.vpnDnsServer,
@@ -616,6 +594,7 @@ fun NovaBrowserApp(
                         )
                     }
                     BrowserOverlay.QuickNotes -> {
+                        val quickNotes by viewModel.quickNotes.collectAsStateWithLifecycle()
                         QuickNotesScreen(
                             notes = quickNotes,
                             currentPageUrl = activeTab.url,
@@ -642,6 +621,7 @@ fun NovaBrowserApp(
                         )
                     }
                     BrowserOverlay.Settings -> {
+                        val siteNotificationRules by viewModel.siteNotificationRules.collectAsStateWithLifecycle()
                         SettingsScreen(
                             settings = settings,
                             vpnState = vpnState,
@@ -719,7 +699,6 @@ fun NovaBrowserApp(
                             },
                             onSetupIncognitoPin = viewModel::setupIncognitoPin,
                             onRequestDisableIncognitoPin = viewModel::requestDisableIncognitoPin,
-                            onClearAllBrowsingData = viewModel::clearAllBrowsingData,
                             onOpenAdBlockDashboard = { viewModel.openOverlay(BrowserOverlay.AdBlockDashboard) },
                             onOpenVpnSettings = { viewModel.openOverlay(BrowserOverlay.VpnSettings) },
                             onOpenDownloads = { viewModel.openOverlay(BrowserOverlay.Downloads) },
@@ -731,6 +710,8 @@ fun NovaBrowserApp(
                         )
                     }
                     BrowserOverlay.Reviews -> {
+                        val reviews by viewModel.reviews.collectAsStateWithLifecycle()
+                        val ownReview by viewModel.ownReview.collectAsStateWithLifecycle()
                         ReviewsScreen(
                             reviews = reviews,
                             ownReview = ownReview,
@@ -754,6 +735,7 @@ fun NovaBrowserApp(
 
             // User Account Dialog
             if (showUserAccountDialog) {
+                val savedAccounts by viewModel.allAccounts.collectAsStateWithLifecycle()
                 UserAccountDialog(
                     currentAccount = userAccount,
                     savedAccounts = savedAccounts,
@@ -800,7 +782,7 @@ fun NovaBrowserApp(
             // Fullscreen Liquid Glass Private Vault Lock Screen (when Incognito returned from background)
             IncognitoVaultLockOverlay(
                 visible = isIncognitoVaultLocked && activeTab.isIncognito,
-                hasPinSet = settings.incognitoLockEnabled,
+                hasPinSet = settings.incognitoLockEnabled && settings.incognitoPinHash.isNotBlank(),
                 biometricAvailable = biometricAvailable && settings.incognitoBiometricEnabled,
                 onUnlockWithFingerprint = viewModel::triggerVaultUnlockPrompt,
                 onUnlockWithPin = viewModel::onBiometricFallbackToPin,
@@ -931,6 +913,12 @@ fun NovaBrowserApp(
 
             // Live HTTPS & Site Security Inspector Dialog
             if (showSiteSecurityDialog && !activeTab.isHome) {
+                val siteNotificationRules by viewModel.siteNotificationRules.collectAsStateWithLifecycle()
+                val adBlockRules by viewModel.adBlockRules.collectAsStateWithLifecycle()
+                val currentHostAllowlisted = remember(adBlockRules, activeTab.url) {
+                    val host = UrlResolver.extractHost(activeTab.url).removePrefix("www.")
+                    host.isNotBlank() && viewModel.adBlockEngine.isHostAllowlisted(host)
+                }
                 val certSummary = remember(activeTab.id, activeTab.url, activeTab.lastUpdatedAt) {
                     viewModel.getActiveSiteCertificateSummary()
                 }
@@ -1010,4 +998,32 @@ fun NovaBrowserApp(
         }
         }
     }
+}
+
+@Composable
+private fun OverlayScrimLayer(
+    activeOverlay: BrowserOverlay,
+    effectiveDarkTheme: Boolean
+) {
+    // Keep Menu scrim subtle so the 18dp blurred homepage/website glows visibly behind it
+    val overlayScrimAlphaState = animateFloatAsState(
+        targetValue = when (activeOverlay) {
+            BrowserOverlay.None -> 0f
+            BrowserOverlay.Menu -> if (effectiveDarkTheme) 0.22f else 0.14f
+            else -> 0.34f
+        },
+        animationSpec = tween(durationMillis = 220),
+        label = "glass_overlay_scrim"
+    )
+    val scrimBaseColor = if (effectiveDarkTheme) Color(0xFF030712) else Color(0xFF0F172A)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = overlayScrimAlphaState.value }
+            .background(scrimBaseColor)
+            .then(
+                if (activeOverlay != BrowserOverlay.None) Modifier.consumeAllTouches()
+                else Modifier
+            )
+    )
 }

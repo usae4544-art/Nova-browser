@@ -50,11 +50,14 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -83,6 +86,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -318,9 +322,15 @@ fun IncognitoPinDialog(
     onSubmit: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var pin by remember { mutableStateOf("") }
+    var pin by remember(challenge.purpose) { mutableStateOf("") }
+    var confirmPin by remember(challenge.purpose) { mutableStateOf("") }
+    var showSecret by remember { mutableStateOf(false) }
+    var localError by remember(challenge.purpose, challenge.errorMessage) { mutableStateOf<String?>(null) }
     val glass = LocalNovaGlassColors.current
+    val isSetup = challenge.purpose == IncognitoVaultPurpose.SETUP_INCOGNITO_PIN
+    val isChange = challenge.purpose == IncognitoVaultPurpose.CHANGE_INCOGNITO_PIN
     val isDisable = challenge.purpose == IncognitoVaultPurpose.DISABLE_INCOGNITO_PIN
+    val activeError = localError ?: challenge.errorMessage
 
     LiquidGlassModalDialog(onDismissRequest = onDismiss) {
         Column(
@@ -344,16 +354,22 @@ fun IncognitoPinDialog(
             }
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = if (isDisable) "Verify PIN to Remove Lock" else "Unlock Private Vault",
+                text = when {
+                    isSetup -> "Set Private Vault Password"
+                    isChange -> "Verify Current Password / PIN"
+                    isDisable -> "Verify Password / PIN to Reset"
+                    else -> "Unlock Private Vault"
+                },
                 style = MaterialTheme.typography.titleLarge,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = if (isDisable) {
-                    "Verify with Fingerprint or your Nova PIN to disable the lock."
-                } else {
-                    "Enter your Nova Private Tab PIN to continue."
+                text = when {
+                    isSetup -> "Create a password or 4+ digit PIN to protect Private & Incognito tabs."
+                    isChange -> "Verify with Fingerprint or your current Nova Password / PIN first."
+                    isDisable -> "Verify with Fingerprint or your Nova Password / PIN to reset the lock."
+                    else -> "Enter your Nova Private Tab Password or PIN to continue."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -361,7 +377,7 @@ fun IncognitoPinDialog(
             )
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Glowing Liquid Glass PIN dots indicator
+            // Glowing Liquid Glass indicator dots
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -388,27 +404,60 @@ fun IncognitoPinDialog(
             Spacer(modifier = Modifier.height(14.dp))
             OutlinedTextField(
                 value = pin,
-                onValueChange = { if (it.length <= 8) pin = it.filter(Char::isDigit) },
-                label = { Text("Enter 4–8 digit PIN") },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                onValueChange = {
+                    if (it.length <= 32) {
+                        pin = it
+                        localError = null
+                    }
+                },
+                label = { Text(if (isSetup) "Create Password or PIN (min 4 chars)" else "Enter Password or PIN") },
+                visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                trailingIcon = {
+                    IconButton(onClick = { showSecret = !showSecret }) {
+                        Icon(
+                            imageVector = if (showSecret) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (showSecret) "Hide" else "Show"
+                        )
+                    }
+                },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("incognito_pin_input")
             )
 
-            if (challenge.errorMessage != null) {
+            if (isSetup) {
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = confirmPin,
+                    onValueChange = {
+                        if (it.length <= 32) {
+                            confirmPin = it
+                            localError = null
+                        }
+                    },
+                    label = { Text("Confirm Password or PIN") },
+                    visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("incognito_pin_confirm_input")
+                )
+            }
+
+            if (activeError != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = challenge.errorMessage,
+                    text = activeError,
                     color = CoralDanger,
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center
                 )
             }
 
-            if (biometricAvailable) {
+            if (biometricAvailable && !isSetup) {
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = onRequestBiometric,
@@ -438,9 +487,22 @@ fun IncognitoPinDialog(
                 }
                 Button(
                     onClick = {
-                        if (pin.isNotEmpty()) {
-                            onSubmit(pin)
+                        val trimmed = pin.trim()
+                        if (isSetup) {
+                            when {
+                                trimmed.length < 4 -> localError = "Password / PIN must be at least 4 characters."
+                                trimmed != confirmPin.trim() -> localError = "Passwords / PINs do not match."
+                                else -> {
+                                    onSubmit(trimmed)
+                                    pin = ""
+                                    confirmPin = ""
+                                }
+                            }
+                        } else if (trimmed.isNotEmpty()) {
+                            onSubmit(trimmed)
                             pin = ""
+                        } else {
+                            localError = "Enter your Password or PIN."
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -449,7 +511,14 @@ fun IncognitoPinDialog(
                     ),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text(if (isDisable) "Verify & Remove" else "Unlock")
+                    Text(
+                        when {
+                            isSetup -> "Save & Unlock"
+                            isChange -> "Verify"
+                            isDisable -> "Verify & Reset"
+                            else -> "Unlock"
+                        }
+                    )
                 }
             }
         }
@@ -549,7 +618,7 @@ fun IncognitoVaultLockOverlay(
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))
-                    if (biometricAvailable) {
+                    if (biometricAvailable && hasPinSet) {
                         Button(
                             onClick = onUnlockWithFingerprint,
                             colors = ButtonDefaults.buttonColors(
@@ -567,19 +636,17 @@ fun IncognitoVaultLockOverlay(
                         }
                     }
 
-                    if (hasPinSet) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = onUnlockWithPin,
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp)
-                        ) {
-                            Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Enter Nova PIN")
-                        }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onUnlockWithPin,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                    ) {
+                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (hasPinSet) "Enter Password / PIN" else "Set Private Password / PIN")
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
