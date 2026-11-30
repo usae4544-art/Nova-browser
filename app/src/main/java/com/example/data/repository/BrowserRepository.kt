@@ -415,4 +415,6 @@ class BrowserRepository(
     suspend fun setVpnGatewayAddress(address: String) = preferences.setVpnGatewayAddress(address)
     suspend fun setVpnNetShieldEnabled(enabled: Boolean) = preferences.setVpnNetShieldEnabled(enabled)
     suspend fun setVpnDohEnabled(enabled: Boolean) = preferences.setVpnDohEnabled(enabled)
+    suspend fun setDownloadFolder(folderName: String, treeUri: String) =
+        preferences.setDownloadFolder(folderName, treeUri)
 }

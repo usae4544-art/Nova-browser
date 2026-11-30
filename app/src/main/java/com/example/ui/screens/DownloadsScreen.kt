@@ -37,9 +37,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
@@ -94,6 +96,11 @@ import com.example.ui.theme.MintSecure
 fun DownloadsScreen(
     downloads: List<DownloadEntity>,
     isIncognito: Boolean,
+    downloadFolderName: String = NovaDownloadManager.DEFAULT_DOWNLOAD_FOLDER,
+    hasCustomSafFolder: Boolean = false,
+    onSetDownloadFolderName: (String) -> Unit = {},
+    onPickDownloadTreeFolder: () -> Unit = {},
+    onResetDownloadFolder: () -> Unit = {},
     onStartDownloadUrl: (String) -> Unit,
     onPause: (Long) -> Unit,
     onResume: (Long) -> Unit,
@@ -106,6 +113,7 @@ fun DownloadsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var showNewDownloadDialog by remember { mutableStateOf(false) }
+    var showFolderDialog by remember { mutableStateOf(false) }
     var activeFilter by remember { mutableStateOf("ALL") }
     var canInstallUnknownApps by remember {
         mutableStateOf(
@@ -250,6 +258,58 @@ fun DownloadsScreen(
                 }
             }
 
+            // Custom Download Folder Selector / Creator
+            LiquidGlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Folder,
+                            contentDescription = null,
+                            tint = LocalNovaGlassColors.current.accentStart,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = if (hasCustomSafFolder) {
+                                    "Folder: $downloadFolderName (Device Folder)"
+                                } else {
+                                    "Save Location: Download/$downloadFolderName"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "All new downloads save automatically in this folder",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = { showFolderDialog = true },
+                        modifier = Modifier.testTag("downloads_folder_button")
+                    ) {
+                        Text("Folder")
+                    }
+                }
+            }
+
             // Category Filter Segmented Pill with iOS 26 Gliding Liquid Lens
             LiquidGlassSegmentedTabs(
                 tabs = listOf(
@@ -334,6 +394,88 @@ fun DownloadsScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Download")
+                }
+            }
+        }
+    }
+
+    if (showFolderDialog) {
+        var folderInput by remember(showFolderDialog, downloadFolderName) {
+            mutableStateOf(downloadFolderName)
+        }
+        val canReset = hasCustomSafFolder || downloadFolderName != NovaDownloadManager.DEFAULT_DOWNLOAD_FOLDER
+        LiquidGlassModalDialog(onDismissRequest = { showFolderDialog = false }) {
+            Text("Download Folder", style = MaterialTheme.typography.titleLarge)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Create a subfolder in Downloads or choose any folder on your phone.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = folderInput,
+                onValueChange = { folderInput = it },
+                label = { Text("Folder Name (in Download/)") },
+                placeholder = { Text("e.g. Movies, StudyPDFs") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("download_folder_name_input")
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = {
+                    showFolderDialog = false
+                    onPickDownloadTreeFolder()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pick_phone_folder_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CreateNewFolder,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Pick / Create Folder on Phone")
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(
+                    onClick = { showFolderDialog = false },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Cancel")
+                }
+                if (canReset) {
+                    TextButton(
+                        onClick = {
+                            onResetDownloadFolder()
+                            showFolderDialog = false
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("reset_download_folder_button")
+                    ) {
+                        Text("Reset")
+                    }
+                }
+                Button(
+                    enabled = folderInput.trim().isNotEmpty(),
+                    onClick = {
+                        onSetDownloadFolderName(folderInput)
+                        showFolderDialog = false
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("save_download_folder_button")
+                ) {
+                    Text("Save")
                 }
             }
         }

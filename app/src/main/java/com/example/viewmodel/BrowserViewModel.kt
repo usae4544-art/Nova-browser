@@ -387,6 +387,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         rules = rules
                     )
                     webViewManager.updateGlobalSettings(s)
+                    downloadManager.updateDownloadLocation(s.downloadFolderName, s.downloadTreeUri)
                     if (activeTab.value.isIncognito && !_incognitoUnlocked.value) {
                         _isIncognitoVaultLocked.value = true
                     }
@@ -1227,6 +1228,34 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         res.onFailure { emitMessage(it.localizedMessage ?: "Unable to share file") }
     }
 
+    fun setDownloadFolderName(folderName: String) {
+        val sanitized = NovaDownloadManager.sanitizeFolderName(folderName)
+        viewModelScope.launch {
+            repository.setDownloadFolder(folderName = sanitized, treeUri = "")
+            downloadManager.updateDownloadLocation(sanitized, "")
+            emitMessage("Downloads will save in Download/$sanitized")
+        }
+    }
+
+    fun setDownloadTreeFolder(treeUri: Uri) {
+        val displayName = downloadManager.resolveTreeFolderDisplayName(treeUri)
+        val uriString = treeUri.toString()
+        viewModelScope.launch {
+            repository.setDownloadFolder(folderName = displayName, treeUri = uriString)
+            downloadManager.updateDownloadLocation(displayName, uriString)
+            emitMessage("Downloads will save in folder: $displayName")
+        }
+    }
+
+    fun resetDownloadFolderToDefault() {
+        val defaultName = NovaDownloadManager.DEFAULT_DOWNLOAD_FOLDER
+        viewModelScope.launch {
+            repository.setDownloadFolder(folderName = defaultName, treeUri = "")
+            downloadManager.updateDownloadLocation(defaultName, "")
+            emitMessage("Download folder reset to Download/$defaultName")
+        }
+    }
+
     fun burnIncognitoSession() {
         closeAllTabs(incognitoOnly = true)
         emitMessage("Private session burned & cookies wiped")
@@ -1681,8 +1710,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 @Suppress("DEPRECATION")
                 ctx.packageManager.getPackageInfo(ctx.packageName, 0)
             }
-            info.versionName ?: "1.0.6"
-        }.getOrDefault("1.0.6")
+            info.versionName ?: "1.0.7"
+        }.getOrDefault("1.0.7")
     }
 
     fun checkForAppUpdates(silent: Boolean = false) {

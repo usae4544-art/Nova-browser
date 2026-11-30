@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AdBlockRuleEntity
+import com.example.downloads.NovaDownloadManager
 import com.example.engine.AdBlockEngine
 import com.example.engine.UrlResolver
 import com.example.notifications.NovaNotificationSound
@@ -262,6 +263,22 @@ class NovaBrowserRobolectricTest {
         val savedRule = vm.siteNotificationRules.value.firstOrNull { it.host == "news.example.com" }
         assertNotNull(savedRule)
         assertEquals(NovaNotificationSound.CRYSTAL_PING.id, savedRule?.soundId)
+    }
+
+    @Test
+    fun `download folder preferences update and reset cleanly`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = BrowserViewModel(app)
+        vm.setDownloadFolderName("Study/Docs:2026")
+        waitUntil(timeoutMs = 3000L) { vm.settings.value.downloadFolderName == "Study_Docs_2026" }
+        assertEquals("Study_Docs_2026", vm.settings.value.downloadFolderName)
+        assertEquals("", vm.settings.value.downloadTreeUri)
+
+        vm.resetDownloadFolderToDefault()
+        waitUntil(timeoutMs = 3000L) {
+            vm.settings.value.downloadFolderName == NovaDownloadManager.DEFAULT_DOWNLOAD_FOLDER
+        }
+        assertEquals(NovaDownloadManager.DEFAULT_DOWNLOAD_FOLDER, vm.settings.value.downloadFolderName)
     }
 
     private fun waitUntil(timeoutMs: Long = 2000L, predicate: () -> Boolean) {

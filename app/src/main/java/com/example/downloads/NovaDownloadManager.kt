@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
@@ -53,6 +54,12 @@ class NovaDownloadManager(
     private val activeJobs = ConcurrentHashMap<Long, Job>()
     private val pausedIds = ConcurrentHashMap.newKeySet<Long>()
 
+    @Volatile
+    private var currentFolderName: String = DEFAULT_DOWNLOAD_FOLDER
+
+    @Volatile
+    private var currentTreeUriString: String = ""
+
     private val _completedDownloads = MutableSharedFlow<DownloadEntity>(extraBufferCapacity = 8)
     val completedDownloads: SharedFlow<DownloadEntity> = _completedDownloads.asSharedFlow()
 
@@ -63,9 +70,16 @@ class NovaDownloadManager(
         .readTimeout(90, TimeUnit.SECONDS)
         .build()
 
+    fun updateDownloadLocation(folderName: String, treeUri: String) {
+        currentFolderName = sanitizeFolderName(folderName)
+        currentTreeUriString = treeUri.trim()
+        getDownloadsDirectory()
+    }
+
     fun getDownloadsDirectory(): File {
-        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
             ?: File(context.filesDir, "downloads")
+        val dir = File(baseDir, sanitizeFolderName(currentFolderName))
         if (!dir.exists()) dir.mkdirs()
         return dir
     }
@@ -572,16 +586,21 @@ class NovaDownloadManager(
     }
 
     /**
-     * Copies completed downloads into Android's public Downloads folder via MediaStore on API 29+
-     * without requesting broad storage permissions, so files are visible in system Files too.
+     * Saves completed downloads to the user's selected/created SAF folder when configured,
+     * falling back to Android's public MediaStore Downloads/<folderName> on API 29+.
      */
     private fun mirrorToPublicDownloads(sourceFile: File, mimeType: String) {
+        val safeMime = mimeType.ifBlank { "application/octet-stream" }
+        val treeUriStr = currentTreeUriString
+        if (treeUriStr.isNotBlank() && writeToSafTree(treeUriStr, sourceFile, safeMime)) {
+            return
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         runCatching {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, sourceFile.name)
-                put(MediaStore.Downloads.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/NovaBrowser")
+                put(MediaStore.Downloads.MIME_TYPE, safeMime)
+                put(MediaStore.Downloads.RELATIVE_PATH, buildPublicRelativePath(currentFolderName))
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
@@ -593,6 +612,32 @@ class NovaDownloadManager(
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
         }
+    }
+
+    private fun writeToSafTree(treeUriString: String, sourceFile: File, mimeType: String): Boolean {
+        return runCatching {
+            val treeUri = Uri.parse(treeUriString)
+            val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+            val resolver = context.contentResolver
+            val createdUri = DocumentsContract.createDocument(
+                resolver,
+                parentDocUri,
+                mimeType,
+                sourceFile.name
+            ) ?: return@runCatching false
+            resolver.openOutputStream(createdUri, "w")?.use { out ->
+                sourceFile.inputStream().use { input -> input.copyTo(out) }
+            } ?: return@runCatching false
+            true
+        }.getOrDefault(false)
+    }
+
+    fun resolveTreeFolderDisplayName(treeUri: Uri): String {
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+        return extractFolderNameFromDocId(docId)
+            ?: treeUri.lastPathSegment?.let { extractFolderNameFromDocId(it) }
+            ?: "Custom Folder"
     }
 
     private fun extractFileNameFromContentDisposition(cd: String?): String? {
@@ -655,7 +700,33 @@ class NovaDownloadManager(
     }
 
     companion object {
+        const val DEFAULT_DOWNLOAD_FOLDER = "NovaBrowser"
         const val APK_MIME_TYPE = "application/vnd.android.package-archive"
+
+        fun sanitizeFolderName(raw: String): String {
+            val cleaned = raw.trim()
+                .replace(Regex("[/\\\\:*?\"<>|]"), "_")
+                .replace(Regex("_+"), "_")
+                .trim('.', '_', ' ')
+                .take(48)
+            return cleaned.ifBlank { DEFAULT_DOWNLOAD_FOLDER }
+        }
+
+        fun buildPublicRelativePath(folderName: String): String =
+            "Download/${sanitizeFolderName(folderName)}"
+
+        fun extractFolderNameFromDocId(docId: String?): String? {
+            if (docId.isNullOrBlank()) return null
+            val afterColon = docId.substringAfter(':', docId)
+            val tail = afterColon.substringAfterLast('/').trim()
+            if (tail.isNotBlank()) return tail
+            val rootId = docId.substringBefore(':', "")
+            return when {
+                rootId.equals("primary", ignoreCase = true) -> "Internal Storage"
+                rootId.isNotBlank() -> rootId
+                else -> null
+            }
+        }
 
         fun doCertSetsMatch(installedCertDigests: Set<String>, candidateCertDigests: Set<String>): Boolean {
             if (installedCertDigests.isEmpty() || candidateCertDigests.isEmpty()) return false

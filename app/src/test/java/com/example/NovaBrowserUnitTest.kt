@@ -487,4 +487,29 @@ class NovaBrowserUnitTest {
         assertEquals(3, NovaDatabase.MIGRATION_3_4.startVersion)
         assertEquals(4, NovaDatabase.MIGRATION_3_4.endVersion)
     }
+
+    @Test
+    fun `download folder helpers sanitize names, build public paths, and parse SAF doc ids`() {
+        assertEquals(
+            NovaDownloadManager.DEFAULT_DOWNLOAD_FOLDER,
+            NovaDownloadManager.sanitizeFolderName("   ")
+        )
+        assertEquals(
+            "My_Movies_2026",
+            NovaDownloadManager.sanitizeFolderName("My/Movies:2026*")
+        )
+        assertEquals(
+            "Download/Study_Notes",
+            NovaDownloadManager.buildPublicRelativePath("Study/Notes")
+        )
+        assertEquals(
+            "Anime",
+            NovaDownloadManager.extractFolderNameFromDocId("primary:Download/Anime")
+        )
+        assertEquals(
+            "Internal Storage",
+            NovaDownloadManager.extractFolderNameFromDocId("primary:")
+        )
+        assertNull(NovaDownloadManager.extractFolderNameFromDocId(null))
+    }
 }

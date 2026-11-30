@@ -292,6 +292,17 @@ fun NovaBrowserApp(
         viewModel.resolveSitePermission(allGranted)
     }
 
+    // SAF directory tree launcher so users can pick or create any phone folder for downloads
+    val downloadFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { context.contentResolver.takePersistableUriPermission(treeUri, flags) }
+            viewModel.setDownloadTreeFolder(treeUri)
+        }
+    }
+
     fun shareCurrentPage() {
         if (activeTab.isHome) {
             viewModel.emitMessage("Open a website to share it.")
@@ -537,6 +548,14 @@ fun NovaBrowserApp(
                         DownloadsScreen(
                             downloads = downloads,
                             isIncognito = activeTab.isIncognito,
+                            downloadFolderName = settings.downloadFolderName,
+                            hasCustomSafFolder = settings.downloadTreeUri.isNotBlank(),
+                            onSetDownloadFolderName = viewModel::setDownloadFolderName,
+                            onPickDownloadTreeFolder = {
+                                onSuppressNextBackgroundLock()
+                                downloadFolderLauncher.launch(null)
+                            },
+                            onResetDownloadFolder = viewModel::resetDownloadFolderToDefault,
                             onStartDownloadUrl = { url -> viewModel.startFileDownload(url) },
                             onPause = viewModel::pauseDownload,
                             onResume = viewModel::resumeDownload,

@@ -53,7 +53,9 @@ data class BrowserSettings(
     val vpnDnsServer: String = "1.1.1.1",
     val vpnGatewayAddress: String = "",
     val vpnNetShieldEnabled: Boolean = true,
-    val vpnDohEnabled: Boolean = true
+    val vpnDohEnabled: Boolean = true,
+    val downloadFolderName: String = "NovaBrowser",
+    val downloadTreeUri: String = ""
 )
 
 class BrowserPreferences(private val context: Context) {
@@ -86,6 +88,8 @@ class BrowserPreferences(private val context: Context) {
         val VPN_GATEWAY = stringPreferencesKey("vpn_gateway")
         val VPN_NETSHIELD = booleanPreferencesKey("vpn_netshield_enabled")
         val VPN_DOH = booleanPreferencesKey("vpn_doh_enabled")
+        val DOWNLOAD_FOLDER_NAME = stringPreferencesKey("download_folder_name")
+        val DOWNLOAD_TREE_URI = stringPreferencesKey("download_tree_uri")
     }
 
     val settingsFlow: Flow<BrowserSettings> = context.novaDataStore.data.map { prefs ->
@@ -120,7 +124,9 @@ class BrowserPreferences(private val context: Context) {
             vpnDnsServer = prefs[Keys.VPN_DNS_SERVER] ?: "1.1.1.1",
             vpnGatewayAddress = prefs[Keys.VPN_GATEWAY] ?: "",
             vpnNetShieldEnabled = prefs[Keys.VPN_NETSHIELD] ?: true,
-            vpnDohEnabled = prefs[Keys.VPN_DOH] ?: true
+            vpnDohEnabled = prefs[Keys.VPN_DOH] ?: true,
+            downloadFolderName = prefs[Keys.DOWNLOAD_FOLDER_NAME]?.ifBlank { null } ?: "NovaBrowser",
+            downloadTreeUri = prefs[Keys.DOWNLOAD_TREE_URI] ?: ""
         )
     }
 
@@ -234,5 +240,12 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setVpnDohEnabled(enabled: Boolean) {
         context.novaDataStore.edit { it[Keys.VPN_DOH] = enabled }
+    }
+
+    suspend fun setDownloadFolder(folderName: String, treeUri: String) {
+        context.novaDataStore.edit {
+            it[Keys.DOWNLOAD_FOLDER_NAME] = folderName.ifBlank { "NovaBrowser" }
+            it[Keys.DOWNLOAD_TREE_URI] = treeUri
+        }
     }
 }
