@@ -881,58 +881,27 @@ class SakugaVfxController(
         if (reducedMotion) return
         val c = toLocal(rootCenter)
         val dp = density.coerceAtLeast(1f)
-        // Top Search Bar sits right under the status bar; fan outward/downward near the top edge
-        // so particles and typed-letter pop stay crisp without clipping into status icons.
+        // Fan subtle colored micro-ticks away from the caret without flashing white shapes or text over user input.
         val nearTopBar = c.y < 92f * dp
         val tickDir = if (nearTopBar) {
             (PI * 0.42f).toFloat() + rndF(-0.35f, 0.35f)
         } else {
             (-PI / 2f).toFloat() + rndF(-0.30f, 0.30f)
         }
-        val sparkOffsetY = if (nearTopBar) -6f * dp else -9f * dp
-        val directionalOffsetY = if (nearTopBar) 3f * dp else -4f * dp
+        val directionalOffsetY = if (nearTopBar) 5f * dp else -6f * dp
 
-        addParticle(
-            RingParticle(
-                x = c.x,
-                y = c.y,
-                rxDp = 8.5f,
-                ryDp = 8.5f,
-                widthDp = 1.8f,
-                life = 0.24f
-            )
-        )
         addParticle(
             TicksParticle(
                 x = c.x,
                 y = c.y + directionalOffsetY,
-                count = 3,
-                radiusDp = 5.0f,
-                lengthDp = 7.5f,
+                count = if (typedChar.isNullOrBlank()) 2 else 3,
+                radiusDp = 4.5f,
+                lengthDp = 5.5f,
                 dir = tickDir,
-                fan = 0.65f,
-                life = 0.28f
+                fan = 0.62f,
+                life = 0.24f
             )
         )
-        addParticle(
-            KiraParticle(
-                x = c.x + rndF(-4f, 6f) * dp,
-                y = c.y + sparkOffsetY,
-                radiusDp = 5.8f,
-                life = 0.32f
-            )
-        )
-        if (!typedChar.isNullOrBlank()) {
-            addParticle(
-                CharPopParticle(
-                    x = c.x,
-                    y = c.y + if (nearTopBar) 6f * dp else -4f * dp,
-                    text = typedChar,
-                    travelYDp = if (nearTopBar) 13f else -14f,
-                    life = 0.34f
-                )
-            )
-        }
     }
 
     /**

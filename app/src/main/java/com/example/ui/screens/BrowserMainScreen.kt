@@ -134,6 +134,7 @@ import com.example.ui.theme.LocalNovaGlassColors
 import com.example.ui.theme.MintSecure
 import com.example.viewmodel.BrowserTab
 import com.example.viewmodel.FindInPageState
+import com.example.vpn.OnionVpnRuntimeState
 import com.example.vpn.VpnRuntimeState
 
 @Composable
@@ -145,6 +146,7 @@ fun BrowserMainScreen(
     shortcutsFlow: StateFlow<List<ShortcutEntity>>,
     adBlockStatsFlow: StateFlow<AdBlockStats>,
     vpnState: VpnRuntimeState,
+    onionVpnState: OnionVpnRuntimeState = OnionVpnRuntimeState(),
     chromiumInfo: ChromiumEngineInfo,
     findInPage: FindInPageState,
     isFullscreenMode: Boolean,
@@ -293,6 +295,20 @@ fun BrowserMainScreen(
         }
     }
 
+    var expandCompactScrolledBars by remember(activeTab.id, barsHiddenByScroll) { mutableStateOf(false) }
+    val barsVisible = !isFullscreenMode &&
+        fullscreenVideoView == null &&
+        (activeTab.isHome || !barsHiddenByScroll || expandCompactScrolledBars || isOmniboxFocused || findInPage.isActive)
+
+    val showTopCapsule = barsVisible && (settings.showTopBar || isOmniboxFocused || findInPage.isActive)
+    val showBottomCapsule = barsVisible && !isImeVisible && settings.showBottomBar
+    val showCompactScrollBadge = !barsVisible &&
+        !isFullscreenMode &&
+        fullscreenVideoView == null &&
+        !activeTab.isHome &&
+        settings.showTopBar &&
+        !isImeVisible
+
     Box(modifier = Modifier.fillMaxSize()) {
         if (activeTab.isHome || hasOverlayOpen || hideWebContent) {
             NovaWallpaperBackground(
@@ -332,6 +348,7 @@ fun BrowserMainScreen(
                         adBlockEnabled = settings.adBlockEnabled,
                         adBlockStats = homeAdBlockStats,
                         vpnState = vpnState,
+                        onionVpnState = onionVpnState,
                         chromiumInfo = chromiumInfo,
                         topContentPadding = if (isFullscreenMode || !settings.showTopBar) 16.dp else 72.dp,
                         bottomContentPadding = if (isFullscreenMode || isImeVisible || !settings.showBottomBar) 16.dp else 92.dp,
@@ -357,20 +374,42 @@ fun BrowserMainScreen(
                     )
                 }
             } else {
-                // Full-bleed Chromium WebView flows seamlessly behind BOTH top & bottom transparent Liquid Glass pills
+                // Keep Chromium WebView below the status bar & Top Floating Omnibox so Google & sticky headers remain clickable
+                val topBarWebClearance by animateDpAsState(
+                    targetValue = when {
+                        isFullscreenMode || fullscreenVideoView != null -> 0.dp
+                        showTopCapsule -> 64.dp
+                        showCompactScrollBadge -> 36.dp
+                        else -> 0.dp
+                    },
+                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                    label = "webview_top_bar_clearance"
+                )
+                val statusSafeModifier = if (isFullscreenMode || fullscreenVideoView != null) {
+                    Modifier
+                } else {
+                    Modifier.statusBarsPadding()
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(MaterialTheme.colorScheme.background)
                 ) {
                 if (!hideWebContent) {
-                    WebViewHost(
-                        tabId = activeTab.id,
-                        tabUrl = activeTab.url,
-                        isIncognito = activeTab.isIncognito,
-                        desktopMode = activeTab.desktopMode,
-                        webViewManager = webViewManager
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(statusSafeModifier)
+                            .padding(top = topBarWebClearance)
+                    ) {
+                        WebViewHost(
+                            tabId = activeTab.id,
+                            tabUrl = activeTab.url,
+                            isIncognito = activeTab.isIncognito,
+                            desktopMode = activeTab.desktopMode,
+                            webViewManager = webViewManager
+                        )
+                    }
                 }
 
                     // Subtle soft feathered fade only under the Android status bar icons
@@ -447,7 +486,21 @@ fun BrowserMainScreen(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         val glass = LocalNovaGlassColors.current
-                        Box(modifier = Modifier.fillMaxSize()) {
+                        var expandCompactScrolledBars by remember(activeTab.id, barsHiddenByScroll) { mutableStateOf(false) }
+    val barsVisible = !isFullscreenMode &&
+        fullscreenVideoView == null &&
+        (activeTab.isHome || !barsHiddenByScroll || expandCompactScrolledBars || isOmniboxFocused || findInPage.isActive)
+
+    val showTopCapsule = barsVisible && (settings.showTopBar || isOmniboxFocused || findInPage.isActive)
+    val showBottomCapsule = barsVisible && !isImeVisible && settings.showBottomBar
+    val showCompactScrollBadge = !barsVisible &&
+        !isFullscreenMode &&
+        fullscreenVideoView == null &&
+        !activeTab.isHome &&
+        settings.showTopBar &&
+        !isImeVisible
+
+    Box(modifier = Modifier.fillMaxSize()) {
                             webBackdropBitmap?.let { bmp ->
                                 Image(
                                     bitmap = bmp.asImageBitmap(),
@@ -473,20 +526,6 @@ fun BrowserMainScreen(
                 }
             }
         }
-
-        var expandCompactScrolledBars by remember(activeTab.id, barsHiddenByScroll) { mutableStateOf(false) }
-        val barsVisible = !isFullscreenMode &&
-            fullscreenVideoView == null &&
-            (activeTab.isHome || !barsHiddenByScroll || expandCompactScrolledBars || isOmniboxFocused || findInPage.isActive)
-
-        val showTopCapsule = barsVisible && (settings.showTopBar || isOmniboxFocused || findInPage.isActive)
-        val showBottomCapsule = barsVisible && !isImeVisible && settings.showBottomBar
-        val showCompactScrollBadge = !barsVisible &&
-            !isFullscreenMode &&
-            fullscreenVideoView == null &&
-            !activeTab.isHome &&
-            settings.showTopBar &&
-            !isImeVisible
 
         // Top Floating iPhone-Style Transparent Liquid Glass Search & Omnibox Capsule
         AnimatedVisibility(

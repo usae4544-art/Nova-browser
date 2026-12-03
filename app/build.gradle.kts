@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.novabrowser.vqtzxm"
     minSdk = 24
     targetSdk = 36
-    versionCode = 9
-    versionName = "1.0.9"
+    versionCode = 10
+    versionName = "1.0.10"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -107,6 +107,7 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.webkit)
   implementation(libs.zxing.core)
+  implementation(libs.tor.android)
   // implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)

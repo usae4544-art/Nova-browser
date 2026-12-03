@@ -118,6 +118,8 @@ import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.IncognitoAccent
 import com.example.ui.theme.LocalNovaGlassColors
 import com.example.ui.theme.MintSecure
+import com.example.vpn.OnionVpnRuntimeState
+import com.example.vpn.OnionVpnStatus
 import com.example.vpn.VpnConnectionStatus
 import com.example.vpn.VpnRuntimeState
 
@@ -130,6 +132,7 @@ fun NovaHomeScreen(
     adBlockEnabled: Boolean,
     adBlockStats: AdBlockStats,
     vpnState: VpnRuntimeState,
+    onionVpnState: OnionVpnRuntimeState = OnionVpnRuntimeState(),
     chromiumInfo: ChromiumEngineInfo,
     topContentPadding: Dp,
     bottomContentPadding: Dp,
@@ -547,10 +550,21 @@ fun NovaHomeScreen(
                     )
                 }
                 item {
+                    val vpnChipActive = onionVpnState.isConnected ||
+                        vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN
+                    val vpnChipLabel = when {
+                        onionVpnState.status == OnionVpnStatus.CONNECTED ->
+                            "${onionVpnState.selectedCountryFlag} VPN ${onionVpnState.selectedCountryCode}"
+                        onionVpnState.isBusy ->
+                            "${onionVpnState.selectedCountryFlag} Connecting..."
+                        vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN ->
+                            "VPN TUN On"
+                        else -> "VPN"
+                    }
                     GlassPillChip(
-                        label = if (vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN) "VPN TUN On" else "VPN",
+                        label = vpnChipLabel,
                         icon = Icons.Rounded.VpnLock,
-                        active = vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN,
+                        active = vpnChipActive,
                         onClick = onOpenVpn,
                         testTagName = "chip_vpn"
                     )

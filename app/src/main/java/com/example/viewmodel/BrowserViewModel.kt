@@ -42,6 +42,10 @@ import com.example.notifications.NovaNotificationSound
 import com.example.ui.components.NovaHomeAdConfig
 import com.example.ui.theme.AppThemeMode
 import com.example.vpn.NovaVpnService
+import com.example.vpn.OnionVpnManager
+import com.example.vpn.OnionVpnRuntimeState
+import com.example.vpn.OnionVpnStateHolder
+import com.example.vpn.OnionVpnStatus
 import com.example.vpn.VpnConnectionStatus
 import com.example.vpn.VpnRuntimeState
 import com.example.vpn.VpnStateHolder
@@ -160,6 +164,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     val adBlockStats: StateFlow<AdBlockStats> = adBlockEngine.stats
     val vpnState: StateFlow<VpnRuntimeState> = VpnStateHolder.state
+    private val onionVpnManager = OnionVpnManager(application)
+    val onionVpnState: StateFlow<OnionVpnRuntimeState> = OnionVpnStateHolder.state
     private val _vpnPublicIp = MutableStateFlow(VpnPublicIpState())
     val vpnPublicIp: StateFlow<VpnPublicIpState> = _vpnPublicIp.asStateFlow()
     private val vpnIpClient: OkHttpClient by lazy {
@@ -408,6 +414,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     )
                     webViewManager.updateGlobalSettings(s)
                     downloadManager.updateDownloadLocation(s.downloadFolderName, s.downloadTreeUri)
+                    if (onionVpnState.value.status == OnionVpnStatus.DISCONNECTED) {
+                        onionVpnManager.setSelectedCountry(s.vpnCountryCode)
+                    }
+                    onionVpnManager.setWebRtcGuardEnabled(s.vpnWebRtcGuardEnabled)
                     if (activeTab.value.isIncognito && !_incognitoUnlocked.value) {
                         _isIncognitoVaultLocked.value = true
                     }
@@ -1689,13 +1699,87 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // Multi-Country Onion VPN Controls
+    fun connectOnionVpn(countryCode: String = settings.value.vpnCountryCode) {
+        _vpnPublicIp.value = VpnPublicIpState()
+        viewModelScope.launch {
+            repository.setVpnCountryCode(countryCode)
+            onionVpnManager.connect(
+                countryCode = countryCode,
+                webrtcGuardEnabled = settings.value.vpnWebRtcGuardEnabled
+            )
+        }
+    }
+
+    fun selectOnionCountry(countryCode: String) {
+        _vpnPublicIp.value = VpnPublicIpState()
+        viewModelScope.launch {
+            repository.setVpnCountryCode(countryCode)
+            if (onionVpnState.value.isConnected) {
+                onionVpnManager.switchCountry(countryCode)
+            } else {
+                onionVpnManager.connect(
+                    countryCode = countryCode,
+                    webrtcGuardEnabled = settings.value.vpnWebRtcGuardEnabled
+                )
+            }
+        }
+    }
+
+    fun disconnectOnionVpn() {
+        _vpnPublicIp.value = VpnPublicIpState()
+        onionVpnManager.disconnect()
+    }
+
+    fun rotateOnionCircuit() {
+        _vpnPublicIp.value = VpnPublicIpState()
+        onionVpnManager.newIdentity()
+        emitMessage("Rotating encrypted exit circuit...")
+    }
+
+    fun refreshOnionCountries() {
+        onionVpnManager.refreshCountries()
+    }
+
+    fun setVpnWebRtcGuardEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setVpnWebRtcGuardEnabled(enabled)
+            onionVpnManager.setWebRtcGuardEnabled(enabled)
+            emitMessage(if (enabled) "WebRTC IP Leak Guard enabled" else "WebRTC IP Leak Guard disabled")
+        }
+    }
+
     fun checkVpnPublicIp() {
         if (_vpnPublicIp.value.isChecking) return
+        if (OnionVpnStateHolder.isBootstrappingOrSwitching()) {
+            _vpnPublicIp.value = VpnPublicIpState(
+                isChecking = false,
+                errorMessage = "Waiting for encrypted tunnel circuit to finish..."
+            )
+            return
+        }
+        val activeProxy = OnionVpnStateHolder.activeHttpProxy()
+        if (OnionVpnStateHolder.isConnected() && activeProxy == null) {
+            _vpnPublicIp.value = VpnPublicIpState(
+                isChecking = false,
+                errorMessage = "Tunnel port unavailable. Try Reconnecting."
+            )
+            return
+        }
         _vpnPublicIp.update { it.copy(isChecking = true, errorMessage = null) }
         viewModelScope.launch(Dispatchers.IO) {
+            val client = if (activeProxy != null) {
+                vpnIpClient.newBuilder()
+                    .proxy(activeProxy)
+                    .connectTimeout(15, TimeUnit.SECONDS)
+                    .readTimeout(15, TimeUnit.SECONDS)
+                    .build()
+            } else {
+                vpnIpClient
+            }
             val result = runCatching {
                 val req = Request.Builder().url("https://ipwho.is/").build()
-                vpnIpClient.newCall(req).execute().use { resp ->
+                client.newCall(req).execute().use { resp ->
                     val body = resp.body?.string().orEmpty()
                     val json = JSONObject(body)
                     if (resp.isSuccessful && json.optBoolean("success", true)) {
@@ -1715,7 +1799,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }.getOrNull() ?: runCatching {
                 val req = Request.Builder().url("https://api.ipify.org?format=json").build()
-                vpnIpClient.newCall(req).execute().use { resp ->
+                client.newCall(req).execute().use { resp ->
                     val json = JSONObject(resp.body?.string().orEmpty())
                     val ip = json.optString("ip", "")
                     if (resp.isSuccessful && ip.isNotBlank()) {
@@ -1726,7 +1810,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
             _vpnPublicIp.value = result ?: VpnPublicIpState(
                 isChecking = false,
-                errorMessage = "Unable to check exit IP right now. Verify internet connection."
+                errorMessage = if (activeProxy != null) {
+                    "Exit IP check timed out through tunnel. Try New Circuit or another country."
+                } else {
+                    "Unable to check exit IP right now. Verify internet connection."
+                }
             )
         }
     }
@@ -2041,6 +2129,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onCleared() {
+        onionVpnManager.shutdown()
         webViewManager.destroyAll()
         super.onCleared()
     }

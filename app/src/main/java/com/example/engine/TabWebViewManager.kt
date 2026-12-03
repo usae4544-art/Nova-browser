@@ -35,6 +35,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.example.data.preferences.BrowserSettings
+import com.example.vpn.OnionVpnStateHolder
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.util.Collections
@@ -700,6 +701,7 @@ class TabWebViewManager(
                 val resolvedUrl = url ?: return
                 currentPageUrls[tabId] = resolvedUrl
                 if (view != null) {
+                    injectWebRtcLeakGuard(view, OnionVpnStateHolder.shouldGuardWebRtc())
                     applyDarkModeToWebView(view, effectiveWebsiteDarkMode)
                     injectUniversalDarkModeScript(view, effectiveWebsiteDarkMode)
                 }
@@ -710,6 +712,7 @@ class TabWebViewManager(
             override fun onPageCommitVisible(view: WebView?, url: String?) {
                 super.onPageCommitVisible(view, url)
                 if (view != null) {
+                    injectWebRtcLeakGuard(view, OnionVpnStateHolder.shouldGuardWebRtc())
                     injectFloatingGlassSafeInsets(view)
                     injectUniversalDarkModeScript(view, effectiveWebsiteDarkMode)
                     injectNotificationBridgeScript(view, tabId, isIncognito)
@@ -1009,12 +1012,43 @@ class TabWebViewManager(
     }
 
     /**
+     * Prevents WebRTC ICE/STUN requests from exposing the device's real IP while Multi-Country
+     * Onion VPN is active.
+     */
+    private fun injectWebRtcLeakGuard(webView: WebView, guardEnabled: Boolean) {
+        if (!guardEnabled) return
+        val js = """
+            (function() {
+                try {
+                    if (window.__novaWebRtcGuarded) return;
+                    window.__novaWebRtcGuarded = true;
+                    var blocked = function() {
+                        throw new DOMException('WebRTC disabled by Nova Privacy VPN', 'NotAllowedError');
+                    };
+                    ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection'].forEach(function(name) {
+                        if (name in window) {
+                            try {
+                                Object.defineProperty(window, name, {
+                                    configurable: true,
+                                    writable: false,
+                                    value: blocked
+                                });
+                            } catch (e) {
+                                window[name] = blocked;
+                            }
+                        }
+                    });
+                } catch (e) {}
+            })();
+        """.trimIndent()
+        runCatching { webView.evaluateJavascript(js, null) }
+    }
+
+    /**
      * Dynamically adapts full-bleed WebView top & bottom safe-area padding to the user's
      * Top Bar & Bottom Bar visibility preferences, updating in-place without reloading.
      */
     private fun injectFloatingGlassSafeInsets(webView: WebView) {
-        val topPadCss = if (currentSettings.showTopBar) "max(84px, env(safe-area-inset-top, 0px))" else "env(safe-area-inset-top, 0px)"
-        val scrollPadTopCss = if (currentSettings.showTopBar) "94px" else "12px"
         val bottomPadCss = if (currentSettings.showBottomBar) "92px" else "0px"
         val js = """
             (function() {
@@ -1035,10 +1069,11 @@ class TabWebViewManager(
                         style.id = id;
                         (document.head || document.documentElement).appendChild(style);
                     }
+                    // WebView container already clears the Android status bar & Top Floating Omnibox;
+                    // reserve only bottom clearance so fixed/top site headers (e.g. Google Search) stay clickable.
                     style.textContent =
-                        'html { scroll-padding-top: $scrollPadTopCss !important; } ' +
-                        'body { padding-top: $topPadCss !important; ' +
-                        'padding-bottom: $bottomPadCss !important; box-sizing: border-box !important; }';
+                        'html { scroll-padding-top: 12px !important; } ' +
+                        'body { padding-bottom: $bottomPadCss !important; box-sizing: border-box !important; }';
                 } catch (e) {}
             })();
         """.trimIndent()
@@ -1127,7 +1162,10 @@ class TabWebViewManager(
                                 'html[data-nova-dark="1"] p, html[data-nova-dark="1"] h1, html[data-nova-dark="1"] h2, html[data-nova-dark="1"] h3, ' +
                                 'html[data-nova-dark="1"] h4, html[data-nova-dark="1"] h5, html[data-nova-dark="1"] h6, ' +
                                 'html[data-nova-dark="1"] li, html[data-nova-dark="1"] label { color: #e2e8f8 !important; } ' +
-                                'html[data-nova-dark="1"] input, html[data-nova-dark="1"] textarea, html[data-nova-dark="1"] select { ' +
+                                'html[data-nova-dark="1"] input, html[data-nova-dark="1"] textarea, html[data-nova-dark="1"] select, ' +
+                                'html[data-nova-dark="1"] [contenteditable="true"], html[data-nova-dark="1"] [role="listbox"], ' +
+                                'html[data-nova-dark="1"] [role="combobox"], html[data-nova-dark="1"] .UUbT9, ' +
+                                'html[data-nova-dark="1"] .aajZCb, html[data-nova-dark="1"] .sbct { ' +
                                 '  background-color: #161f36 !important; color: #f1f5ff !important; border-color: rgba(148,163,184,0.34) !important; ' +
                                 '} ' +
                                 'html[data-nova-dark="1"] video, html[data-nova-dark="1"] audio, html[data-nova-dark="1"] img, ' +
@@ -1192,7 +1230,7 @@ class TabWebViewManager(
                                 for (var b = 0; b < batch.length; b++) {
                                     scanRoot(batch[b]);
                                 }
-                            }, 250);
+                            }, 16);
                         });
                         window.__novaDarkObserver.observe(document.body, { childList: true, subtree: true });
                     }

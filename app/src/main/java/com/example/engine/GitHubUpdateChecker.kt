@@ -57,11 +57,15 @@ object GitHubUpdateChecker {
         }
     }
 
-    fun parseLatestReleaseJson(jsonBody: String, currentVersion: String): AppUpdateInfo? {
+    @Suppress("UNCHECKED_CAST")
+    fun parseJsonObject(jsonBody: String): Map<String, Any?>? {
         if (jsonBody.isBlank()) return null
-        @Suppress("UNCHECKED_CAST")
-        val json = runCatching { LightweightJsonParser(jsonBody).parseValue() as? Map<String, Any?> }
-            .getOrNull() ?: return null
+        return runCatching { LightweightJsonParser(jsonBody).parseValue() as? Map<String, Any?> }
+            .getOrNull()
+    }
+
+    fun parseLatestReleaseJson(jsonBody: String, currentVersion: String): AppUpdateInfo? {
+        val json = parseJsonObject(jsonBody) ?: return null
         if ((json["draft"] as? Boolean) == true) return null
 
         val rawTag = (json["tag_name"] as? String).orEmpty().trim()

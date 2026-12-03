@@ -54,6 +54,8 @@ data class BrowserSettings(
     val vpnGatewayAddress: String = "",
     val vpnNetShieldEnabled: Boolean = true,
     val vpnDohEnabled: Boolean = true,
+    val vpnCountryCode: String = "AUTO",
+    val vpnWebRtcGuardEnabled: Boolean = true,
     val downloadFolderName: String = "NovaBrowser",
     val downloadTreeUri: String = "",
     val adsDisabledForever: Boolean = false
@@ -89,6 +91,8 @@ class BrowserPreferences(private val context: Context) {
         val VPN_GATEWAY = stringPreferencesKey("vpn_gateway")
         val VPN_NETSHIELD = booleanPreferencesKey("vpn_netshield_enabled")
         val VPN_DOH = booleanPreferencesKey("vpn_doh_enabled")
+        val VPN_COUNTRY_CODE = stringPreferencesKey("vpn_country_code")
+        val VPN_WEBRTC_GUARD = booleanPreferencesKey("vpn_webrtc_guard")
         val DOWNLOAD_FOLDER_NAME = stringPreferencesKey("download_folder_name")
         val DOWNLOAD_TREE_URI = stringPreferencesKey("download_tree_uri")
         val ADS_DISABLED_FOREVER = booleanPreferencesKey("ads_disabled_forever")
@@ -127,6 +131,8 @@ class BrowserPreferences(private val context: Context) {
             vpnGatewayAddress = prefs[Keys.VPN_GATEWAY] ?: "",
             vpnNetShieldEnabled = prefs[Keys.VPN_NETSHIELD] ?: true,
             vpnDohEnabled = prefs[Keys.VPN_DOH] ?: true,
+            vpnCountryCode = prefs[Keys.VPN_COUNTRY_CODE] ?: "AUTO",
+            vpnWebRtcGuardEnabled = prefs[Keys.VPN_WEBRTC_GUARD] ?: true,
             downloadFolderName = prefs[Keys.DOWNLOAD_FOLDER_NAME]?.ifBlank { null } ?: "NovaBrowser",
             downloadTreeUri = prefs[Keys.DOWNLOAD_TREE_URI] ?: "",
             adsDisabledForever = prefs[Keys.ADS_DISABLED_FOREVER] ?: false
@@ -243,6 +249,14 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setVpnDohEnabled(enabled: Boolean) {
         context.novaDataStore.edit { it[Keys.VPN_DOH] = enabled }
+    }
+
+    suspend fun setVpnCountryCode(countryCode: String) {
+        context.novaDataStore.edit { it[Keys.VPN_COUNTRY_CODE] = countryCode.trim().uppercase().ifBlank { "AUTO" } }
+    }
+
+    suspend fun setVpnWebRtcGuardEnabled(enabled: Boolean) {
+        context.novaDataStore.edit { it[Keys.VPN_WEBRTC_GUARD] = enabled }
     }
 
     suspend fun setDownloadFolder(folderName: String, treeUri: String) {

@@ -176,6 +176,7 @@ fun NovaBrowserApp(
     val googleDetectedEmail by viewModel.googleDetectedEmail.collectAsStateWithLifecycle()
     val accountAuthError by viewModel.accountAuthError.collectAsStateWithLifecycle()
     val vpnState by viewModel.vpnState.collectAsStateWithLifecycle()
+    val onionVpnState by viewModel.onionVpnState.collectAsStateWithLifecycle()
     val findInPage by viewModel.findInPage.collectAsStateWithLifecycle()
     val isFullscreen by viewModel.isFullscreenMode.collectAsStateWithLifecycle()
     val fullscreenVideoView by viewModel.fullscreenVideoView.collectAsStateWithLifecycle()
@@ -368,6 +369,7 @@ fun NovaBrowserApp(
                 shortcutsFlow = viewModel.shortcuts,
                 adBlockStatsFlow = viewModel.adBlockStats,
                 vpnState = vpnState,
+                onionVpnState = onionVpnState,
                 chromiumInfo = viewModel.chromiumInfo,
                 findInPage = findInPage,
                 isFullscreenMode = isFullscreen,
@@ -494,6 +496,17 @@ fun NovaBrowserApp(
                             isBookmarked = isCurrentBookmarked,
                             adBlockEnabled = settings.adBlockEnabled,
                             blockedCount = adBlockStats.totalBlocked,
+                            vpnMenuLabel = when {
+                                onionVpnState.status == com.example.vpn.OnionVpnStatus.CONNECTED ->
+                                    "${onionVpnState.selectedCountryFlag} VPN ${onionVpnState.selectedCountryCode}"
+                                onionVpnState.isBusy ->
+                                    "${onionVpnState.selectedCountryFlag} Connecting"
+                                vpnState.status == com.example.vpn.VpnConnectionStatus.CONNECTED_LOCAL_TUN ->
+                                    "VPN Shield"
+                                else -> "VPN"
+                            },
+                            vpnActive = onionVpnState.isConnected ||
+                                vpnState.status == com.example.vpn.VpnConnectionStatus.CONNECTED_LOCAL_TUN,
                             isFullscreen = isFullscreen,
                             onDismiss = viewModel::closeOverlay,
                             onUpdateTheme = { mode ->
@@ -630,6 +643,7 @@ fun NovaBrowserApp(
                         val vpnPublicIp by viewModel.vpnPublicIp.collectAsStateWithLifecycle()
                         VpnSettingsScreen(
                             vpnState = vpnState,
+                            onionVpnState = onionVpnState,
                             savedDns = settings.vpnDnsServer,
                             savedGateway = settings.vpnGatewayAddress,
                             netShieldEnabled = settings.vpnNetShieldEnabled,
@@ -643,6 +657,12 @@ fun NovaBrowserApp(
                             onCheckPublicIp = viewModel::checkVpnPublicIp,
                             onStartVpn = viewModel::startVpnConnection,
                             onStopVpn = viewModel::stopVpnConnection,
+                            onConnectOnionVpn = { viewModel.connectOnionVpn() },
+                            onDisconnectOnionVpn = viewModel::disconnectOnionVpn,
+                            onSelectOnionCountry = viewModel::selectOnionCountry,
+                            onRotateOnionCircuit = viewModel::rotateOnionCircuit,
+                            onRefreshOnionCountries = viewModel::refreshOnionCountries,
+                            onSetWebRtcGuard = viewModel::setVpnWebRtcGuardEnabled,
                             onSuppressNextBackgroundLock = onSuppressNextBackgroundLock,
                             onShowMessage = viewModel::emitMessage,
                             onBack = viewModel::closeOverlay

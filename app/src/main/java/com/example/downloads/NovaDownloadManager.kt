@@ -20,6 +20,7 @@ import com.example.data.local.DownloadEntity
 import com.example.data.local.DownloadStatus
 import com.example.data.repository.BrowserRepository
 import com.example.notifications.NovaNotificationHelper
+import com.example.vpn.OnionVpnStateHolder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +70,19 @@ class NovaDownloadManager(
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .build()
+
+    private fun effectiveDownloadClient(): OkHttpClient {
+        val proxy = OnionVpnStateHolder.activeHttpProxy()
+        return if (proxy != null) {
+            okHttpClient.newBuilder()
+                .proxy(proxy)
+                .connectTimeout(40, TimeUnit.SECONDS)
+                .readTimeout(120, TimeUnit.SECONDS)
+                .build()
+        } else {
+            okHttpClient
+        }
+    }
 
     fun updateDownloadLocation(folderName: String, treeUri: String) {
         currentFolderName = sanitizeFolderName(folderName)
@@ -467,7 +481,7 @@ class NovaDownloadManager(
                     requestBuilder.header("Range", "bytes=$existingBytes-")
                 }
 
-                okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
+                effectiveDownloadClient().newCall(requestBuilder.build()).execute().use { response ->
                     if (!response.isSuccessful && response.code != 206) {
                         repository.updateDownloadProgress(
                             id = downloadId,

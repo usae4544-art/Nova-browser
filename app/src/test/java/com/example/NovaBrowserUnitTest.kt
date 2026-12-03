@@ -26,8 +26,18 @@ import com.example.ui.components.extractInsertedCharacter
 import com.example.ui.components.sakugaSquashScale
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.IncognitoAccent
+import com.example.vpn.AUTO_COUNTRY_CODE
+import com.example.vpn.OnionVpnStateHolder
+import com.example.vpn.OnionVpnStatus
 import com.example.vpn.VpnConnectionStatus
 import com.example.vpn.VpnRuntimeState
+import com.example.vpn.buildTorrcContent
+import com.example.vpn.countryCodeToFlagEmoji
+import com.example.vpn.defaultCountryCatalog
+import com.example.vpn.normalizeCountryCode
+import com.example.vpn.parseBootstrapProgress
+import com.example.vpn.parseListenerPort
+import com.example.vpn.parseOnionooCountriesJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -557,5 +567,78 @@ class NovaBrowserUnitTest {
         assertFalse(NovaHomeAdConfig.isAllowedAdClick("intent://evil/#Intent;end", hasGesture = true))
         assertFalse(NovaHomeAdConfig.isAllowedAdClick("javascript:alert(1)", hasGesture = true))
         assertTrue(NovaHomeAdConfig.isAllowedAdClick("https://example.com/offer", hasGesture = true))
+    }
+
+    @Test
+    fun `onion multi-country vpn helpers validate countries, torrc, progress, and live relay json`() {
+        assertEquals(AUTO_COUNTRY_CODE, normalizeCountryCode(""))
+        assertEquals(AUTO_COUNTRY_CODE, normalizeCountryCode("auto"))
+        assertEquals(AUTO_COUNTRY_CODE, normalizeCountryCode("invalid!"))
+        assertEquals("US", normalizeCountryCode("us"))
+        assertEquals("DE", normalizeCountryCode(" de "))
+
+        assertEquals("🌐", countryCodeToFlagEmoji("AUTO"))
+        assertEquals("🇺🇸", countryCodeToFlagEmoji("US"))
+        assertEquals("🇩🇪", countryCodeToFlagEmoji("DE"))
+
+        val catalog = defaultCountryCatalog()
+        assertTrue(catalog.any { it.code == "AUTO" })
+        assertTrue(catalog.any { it.code == "US" && it.name == "United States" })
+        assertTrue(catalog.any { it.code == "IN" && it.name == "India" })
+        assertTrue(catalog.size >= 30)
+
+        val autoTorrc = buildTorrcContent("/data/geoip", "/data/geoip6", "AUTO")
+        assertTrue(autoTorrc.contains("GeoIPFile /data/geoip"))
+        assertTrue(autoTorrc.contains("GeoIPv6File /data/geoip6"))
+        assertTrue(autoTorrc.contains("StrictNodes 0"))
+        assertFalse(autoTorrc.contains("ExitNodes"))
+
+        val usTorrc = buildTorrcContent("/data/geoip", "/data/geoip6", "us")
+        assertTrue(usTorrc.contains("ExitNodes {US}"))
+        assertTrue(usTorrc.contains("StrictNodes 1"))
+
+        val (pct, summary) = parseBootstrapProgress(
+            """NOTICE BOOTSTRAP PROGRESS=85 TAG=loading_descriptors SUMMARY="Connecting to a relay""""
+        )
+        assertEquals(85, pct)
+        assertEquals("Connecting to a relay", summary)
+        assertEquals(9050, parseListenerPort("127.0.0.1:9050"))
+        assertEquals(-1, parseListenerPort("invalid"))
+
+        val onionooSample = """
+            {
+              "relays": [
+                {"country": "us", "country_name": "United States of America"},
+                {"country": "us", "country_name": "United States of America"},
+                {"country": "de", "country_name": "Germany"},
+                {"country": "jp", "country_name": "Japan"}
+              ]
+            }
+        """.trimIndent()
+        val parsedCountries = parseOnionooCountriesJson(onionooSample)
+        assertEquals("AUTO", parsedCountries[0].code)
+        assertEquals(4, parsedCountries[0].activeExitCount)
+        assertEquals("US", parsedCountries[1].code)
+        assertEquals(2, parsedCountries[1].activeExitCount)
+        assertEquals("United States", parsedCountries[1].name)
+        assertTrue(parsedCountries.any { it.code == "JP" && it.activeExitCount == 1 })
+
+        OnionVpnStateHolder.update {
+            it.copy(
+                status = OnionVpnStatus.CONNECTED,
+                httpTunnelPort = 8118,
+                webrtcGuardEnabled = true
+            )
+        }
+        assertNotNull(OnionVpnStateHolder.activeHttpProxy())
+        assertTrue(OnionVpnStateHolder.shouldGuardWebRtc())
+        OnionVpnStateHolder.update {
+            it.copy(
+                status = OnionVpnStatus.DISCONNECTED,
+                httpTunnelPort = -1
+            )
+        }
+        assertNull(OnionVpnStateHolder.activeHttpProxy())
+        assertFalse(OnionVpnStateHolder.shouldGuardWebRtc())
     }
 }
