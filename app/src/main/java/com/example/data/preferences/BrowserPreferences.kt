@@ -8,11 +8,20 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.engine.BuiltInExtension
+import com.example.engine.NovaExtensionEngine
+import com.example.engine.NovaUserExtension
 import com.example.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.novaDataStore: DataStore<Preferences> by preferencesDataStore(name = "nova_browser_prefs")
+
+enum class BackgroundAudioMode(val label: String) {
+    ASK("Ask"),
+    ALWAYS("Always"),
+    NEVER("Off")
+}
 
 enum class SearchEngine(
     val displayName: String,
@@ -58,8 +67,17 @@ data class BrowserSettings(
     val vpnWebRtcGuardEnabled: Boolean = true,
     val downloadFolderName: String = "NovaBrowser",
     val downloadTreeUri: String = "",
-    val adsDisabledForever: Boolean = false
-)
+    val adsDisabledForever: Boolean = false,
+    val backgroundAudioMode: BackgroundAudioMode = BackgroundAudioMode.ASK,
+    val enabledBuiltInExtensionsRaw: String = NovaExtensionEngine.defaultBuiltInIdsJoined(),
+    val userExtensionsJson: String = "[]"
+) {
+    val enabledBuiltInExtensions: Set<BuiltInExtension>
+        get() = NovaExtensionEngine.decodeEnabledBuiltIns(enabledBuiltInExtensionsRaw)
+
+    val userExtensions: List<NovaUserExtension>
+        get() = NovaExtensionEngine.decodeUserExtensions(userExtensionsJson)
+}
 
 class BrowserPreferences(private val context: Context) {
 
@@ -96,6 +114,9 @@ class BrowserPreferences(private val context: Context) {
         val DOWNLOAD_FOLDER_NAME = stringPreferencesKey("download_folder_name")
         val DOWNLOAD_TREE_URI = stringPreferencesKey("download_tree_uri")
         val ADS_DISABLED_FOREVER = booleanPreferencesKey("ads_disabled_forever")
+        val BACKGROUND_AUDIO_MODE = stringPreferencesKey("background_audio_mode")
+        val BUILTIN_EXTENSIONS = stringPreferencesKey("builtin_extensions")
+        val USER_EXTENSIONS_JSON = stringPreferencesKey("user_extensions_json")
     }
 
     val settingsFlow: Flow<BrowserSettings> = context.novaDataStore.data.map { prefs ->
@@ -135,7 +156,13 @@ class BrowserPreferences(private val context: Context) {
             vpnWebRtcGuardEnabled = prefs[Keys.VPN_WEBRTC_GUARD] ?: true,
             downloadFolderName = prefs[Keys.DOWNLOAD_FOLDER_NAME]?.ifBlank { null } ?: "NovaBrowser",
             downloadTreeUri = prefs[Keys.DOWNLOAD_TREE_URI] ?: "",
-            adsDisabledForever = prefs[Keys.ADS_DISABLED_FOREVER] ?: false
+            adsDisabledForever = prefs[Keys.ADS_DISABLED_FOREVER] ?: false,
+            backgroundAudioMode = prefs[Keys.BACKGROUND_AUDIO_MODE]?.let {
+                runCatching { BackgroundAudioMode.valueOf(it) }.getOrNull()
+            } ?: BackgroundAudioMode.ASK,
+            enabledBuiltInExtensionsRaw = prefs[Keys.BUILTIN_EXTENSIONS]
+                ?: NovaExtensionEngine.defaultBuiltInIdsJoined(),
+            userExtensionsJson = prefs[Keys.USER_EXTENSIONS_JSON] ?: "[]"
         )
     }
 
@@ -268,5 +295,17 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setAdsDisabledForever(disabled: Boolean) {
         context.novaDataStore.edit { it[Keys.ADS_DISABLED_FOREVER] = disabled }
+    }
+
+    suspend fun setBackgroundAudioMode(mode: BackgroundAudioMode) {
+        context.novaDataStore.edit { it[Keys.BACKGROUND_AUDIO_MODE] = mode.name }
+    }
+
+    suspend fun setEnabledBuiltInExtensionsRaw(raw: String) {
+        context.novaDataStore.edit { it[Keys.BUILTIN_EXTENSIONS] = raw }
+    }
+
+    suspend fun setUserExtensionsJson(json: String) {
+        context.novaDataStore.edit { it[Keys.USER_EXTENSIONS_JSON] = json }
     }
 }

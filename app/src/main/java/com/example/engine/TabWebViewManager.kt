@@ -34,6 +34,7 @@ import android.webkit.WebViewDatabase
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.BrowserSettings
 import com.example.vpn.OnionVpnStateHolder
 import org.json.JSONObject
@@ -63,7 +64,9 @@ data class TabWebEventCallbacks(
     val onSiteNotificationPosted: (host: String, title: String, body: String, url: String) -> Unit = { _, _, _, _ -> },
     val getSiteNotificationAllowed: (host: String) -> Boolean? = { null },
     val onBlobDownloadReady: (dataUrl: String, filename: String, mimeType: String) -> Unit = { _, _, _ -> },
-    val onGoogleWebAuthChanged: (isSignedIn: Boolean, email: String?, displayName: String?) -> Unit = { _, _, _ -> }
+    val onGoogleWebAuthChanged: (isSignedIn: Boolean, email: String?, displayName: String?) -> Unit = { _, _, _ -> },
+    val onPopupBlocked: (blockedHost: String) -> Unit = {},
+    val onMediaPlaybackChanged: (tabId: String, host: String, title: String, playing: Boolean) -> Unit = { _, _, _, _ -> }
 )
 
 data class BackNavResult(
@@ -86,6 +89,9 @@ class TabWebViewManager(
     private val currentPageUrls = ConcurrentHashMap<String, String>()
     private val homeAnchorIndices = ConcurrentHashMap<String, Int>()
     private val appliedSettingsCache = ConcurrentHashMap<String, Pair<BrowserSettings, Boolean>>()
+    private val activeAudioTabs = ConcurrentHashMap<String, Pair<String, String>>()
+    private val allowedAudioHosts = ConcurrentHashMap.newKeySet<String>()
+    private val deniedAudioHosts = ConcurrentHashMap.newKeySet<String>()
     private var callbacks: TabWebEventCallbacks? = null
     private var currentSettings: BrowserSettings = BrowserSettings()
     @Volatile
@@ -148,6 +154,85 @@ class TabWebViewManager(
             if (barVisibilityChanged) {
                 injectFloatingGlassSafeInsets(webView)
             }
+            val url = currentPageUrls[tabId]
+            injectCosmeticAdHideCss(webView, url)
+            injectYouTubeAdBlockerScript(webView, url)
+            injectBuiltInExtensions(webView, url)
+            injectUserExtensions(webView, url, atStart = false)
+            injectBackgroundMediaScript(webView, tabId, url)
+        }
+    }
+
+    fun updateBackgroundAudioHosts(allowedHosts: Set<String>, deniedHosts: Set<String>) {
+        allowedAudioHosts.clear()
+        allowedAudioHosts.addAll(allowedHosts)
+        deniedAudioHosts.clear()
+        deniedAudioHosts.addAll(deniedHosts)
+        snapshotWebViews().forEach { (tabId, webView) ->
+            injectBackgroundMediaScript(webView, tabId, currentPageUrls[tabId])
+        }
+    }
+
+    fun hasActiveAllowedBackgroundMedia(): Boolean {
+        return activeAudioTabs.any { (_, hostTitle) ->
+            isBackgroundAudioAllowedForHost(hostTitle.first)
+        }
+    }
+
+    fun getBackgroundAudioTabIds(): Set<String> {
+        return activeAudioTabs.entries
+            .filter { (_, hostTitle) -> isBackgroundAudioAllowedForHost(hostTitle.first) }
+            .map { it.key }
+            .toSet()
+    }
+
+    fun getActiveAllowedPlayingMedia(): Pair<String, String>? {
+        return activeAudioTabs.values.firstOrNull { (host, _) ->
+            isBackgroundAudioAllowedForHost(host)
+        }
+    }
+
+    fun pauseAllMediaPlayback() {
+        snapshotWebViews().forEach { (_, wv) ->
+            runCatching {
+                wv.evaluateJavascript(
+                    "document.querySelectorAll('video,audio').forEach(function(m){try{if(!m.paused)m.pause();}catch(e){}});",
+                    null
+                )
+            }
+        }
+        activeAudioTabs.clear()
+    }
+
+    fun onActiveTabChanged(activeTabId: String) {
+        snapshotWebViews().forEach { (tabId, wv) ->
+            if (tabId != activeTabId) {
+                val host = UrlResolver.extractHost(currentPageUrls[tabId]).removePrefix("www.")
+                if (!isBackgroundAudioAllowedForHost(host)) {
+                    runCatching {
+                        wv.evaluateJavascript(
+                            "document.querySelectorAll('video,audio').forEach(function(m){try{if(!m.paused)m.pause();}catch(e){}});",
+                            null
+                        )
+                    }
+                    activeAudioTabs.remove(tabId)
+                }
+            } else {
+                injectBackgroundMediaScript(wv, tabId, currentPageUrls[tabId])
+            }
+        }
+    }
+
+    private fun isBackgroundAudioAllowedForUrl(pageUrl: String?): Boolean {
+        val host = UrlResolver.extractHost(pageUrl).removePrefix("www.")
+        return isBackgroundAudioAllowedForHost(host)
+    }
+
+    private fun isBackgroundAudioAllowedForHost(host: String): Boolean {
+        return when (currentSettings.backgroundAudioMode) {
+            BackgroundAudioMode.ALWAYS -> true
+            BackgroundAudioMode.NEVER -> false
+            BackgroundAudioMode.ASK -> host.isNotBlank() && allowedAudioHosts.contains(host) && !deniedAudioHosts.contains(host)
         }
     }
 
@@ -252,6 +337,7 @@ class TabWebViewManager(
             tag = desktopMode
             isFocusable = true
             isFocusableInTouchMode = true
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             setBackgroundColor(
                 if (effectiveWebsiteDarkMode) android.graphics.Color.parseColor("#0A0E1B")
                 else android.graphics.Color.WHITE
@@ -285,6 +371,7 @@ class TabWebViewManager(
         }
 
         webView.addJavascriptInterface(NovaNotifyJsBridge(isIncognito), "__novaNotifyBridge")
+        webView.addJavascriptInterface(NovaMediaJsBridge(tabId), "__novaMediaBridge")
         webView.addJavascriptInterface(
             NovaBlobBridge { dataUrl, filename, mime ->
                 callbacks?.onBlobDownloadReady?.invoke(dataUrl, filename, mime)
@@ -313,7 +400,15 @@ class TabWebViewManager(
     }
 
     fun onActivityPause() {
-        snapshotWebViews().forEach { (_, wv) -> runCatching { wv.onPause() } }
+        snapshotWebViews().forEach { (tabId, wv) ->
+            val playingHost = activeAudioTabs[tabId]?.first.orEmpty()
+            val keepPlaying = playingHost.isNotBlank() && isBackgroundAudioAllowedForHost(playingHost)
+            if (!keepPlaying) {
+                runCatching { wv.onPause() }
+            } else {
+                runCatching { wv.resumeTimers() }
+            }
+        }
     }
 
     fun loadUrl(tabId: String, url: String) {
@@ -525,6 +620,7 @@ class TabWebViewManager(
         currentPageUrls.remove(tabId)
         homeAnchorIndices.remove(tabId)
         appliedSettingsCache.remove(tabId)
+        activeAudioTabs.remove(tabId)
         if (lastResumedTabId == tabId) {
             lastResumedTabId = null
         }
@@ -579,6 +675,7 @@ class TabWebViewManager(
         currentPageUrls.clear()
         homeAnchorIndices.clear()
         appliedSettingsCache.clear()
+        activeAudioTabs.clear()
         if (hadIncognito) {
             clearIncognitoSessionArtifacts(clearPersistentIfSafe = false)
         }
@@ -623,26 +720,14 @@ class TabWebViewManager(
                 val pageUrl = currentPageUrls[tabId]
                 val blockReason = adBlockEngine.checkShouldBlock(reqUrl, pageUrl)
                 if (blockReason != null) {
-                    val isJs = reqUrl.substringBefore("?").endsWith(".js", ignoreCase = true)
-                    return if (isJs) {
-                        WebResourceResponse(
-                            "application/javascript",
-                            "utf-8",
-                            200,
-                            "OK",
-                            emptyMap(),
-                            ByteArrayInputStream("/* blocked by Nova Shield */".toByteArray())
-                        )
-                    } else {
-                        WebResourceResponse(
-                            "text/plain",
-                            "utf-8",
-                            204,
-                            "Blocked by Nova Shield",
-                            emptyMap(),
-                            ByteArrayInputStream(ByteArray(0))
-                        )
-                    }
+                    return WebResourceResponse(
+                        "text/plain",
+                        "utf-8",
+                        403,
+                        "Blocked by Nova Shield",
+                        emptyMap(),
+                        ByteArrayInputStream(ByteArray(0))
+                    )
                 }
                 return super.shouldInterceptRequest(view, request)
             }
@@ -685,10 +770,35 @@ class TabWebViewManager(
                     return true
                 }
 
-                // Always allow standard web & media streaming schemes inside WebView
+                // Always allow standard web & media streaming schemes inside WebView,
+                // unless an automatic redirect or sneaky navigation targets a blocked ad/popunder domain.
                 if (scheme == "http" || scheme == "https" || scheme == "about" ||
                     scheme == "data" || scheme == "javascript"
                 ) {
+                    if ((scheme == "http" || scheme == "https") && currentSettings.adBlockEnabled) {
+                        val pageUrl = currentPageUrls[tabId]
+                        val targetStr = uri.toString()
+                        val targetHost = UrlResolver.extractHost(targetStr).removePrefix("www.")
+                        val pageHost = UrlResolver.extractHost(pageUrl).removePrefix("www.")
+                        val isCrossSiteRedirect = pageHost.isNotBlank() &&
+                            !AdBlockEngine.isSameSite(targetHost, pageHost) &&
+                            (request.isRedirect || !request.hasGesture())
+                        if (isCrossSiteRedirect && adBlockEngine.checkShouldBlock(targetStr, pageUrl) != null) {
+                            callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "ad redirect" })
+                            return true
+                        }
+                    }
+                    if ((scheme == "http" || scheme == "https") &&
+                        request.isForMainFrame &&
+                        BuiltInExtension.CLEAN_TRACKING_URLS in currentSettings.enabledBuiltInExtensions
+                    ) {
+                        val rawUrl = uri.toString()
+                        val cleaned = NovaExtensionEngine.stripTrackingQueryParams(rawUrl)
+                        if (cleaned != rawUrl) {
+                            view?.loadUrl(cleaned)
+                            return true
+                        }
+                    }
                     return false
                 }
 
@@ -700,8 +810,12 @@ class TabWebViewManager(
                 super.onPageStarted(view, url, favicon)
                 val resolvedUrl = url ?: return
                 currentPageUrls[tabId] = resolvedUrl
+                activeAudioTabs.remove(tabId)
                 if (view != null) {
                     injectWebRtcLeakGuard(view, OnionVpnStateHolder.shouldGuardWebRtc())
+                    injectYouTubeAdBlockerScript(view, resolvedUrl)
+                    injectBackgroundMediaScript(view, tabId, resolvedUrl)
+                    injectUserExtensions(view, resolvedUrl, atStart = true)
                     applyDarkModeToWebView(view, effectiveWebsiteDarkMode)
                     injectUniversalDarkModeScript(view, effectiveWebsiteDarkMode)
                 }
@@ -712,8 +826,14 @@ class TabWebViewManager(
             override fun onPageCommitVisible(view: WebView?, url: String?) {
                 super.onPageCommitVisible(view, url)
                 if (view != null) {
+                    val pageUrl = url ?: currentPageUrls[tabId]
                     injectWebRtcLeakGuard(view, OnionVpnStateHolder.shouldGuardWebRtc())
+                    injectYouTubeAdBlockerScript(view, pageUrl)
+                    injectBackgroundMediaScript(view, tabId, pageUrl)
                     injectFloatingGlassSafeInsets(view)
+                    injectCosmeticAdHideCss(view, pageUrl)
+                    injectBuiltInExtensions(view, pageUrl)
+                    injectUserExtensions(view, pageUrl, atStart = false)
                     injectUniversalDarkModeScript(view, effectiveWebsiteDarkMode)
                     injectNotificationBridgeScript(view, tabId, isIncognito)
                 }
@@ -724,7 +844,12 @@ class TabWebViewManager(
                 val resolvedUrl = url ?: view?.url.orEmpty()
                 currentPageUrls[tabId] = resolvedUrl
                 if (view != null) {
+                    injectYouTubeAdBlockerScript(view, resolvedUrl)
+                    injectBackgroundMediaScript(view, tabId, resolvedUrl)
                     injectFloatingGlassSafeInsets(view)
+                    injectCosmeticAdHideCss(view, resolvedUrl)
+                    injectBuiltInExtensions(view, resolvedUrl)
+                    injectUserExtensions(view, resolvedUrl, atStart = false)
                     injectUniversalDarkModeScript(view, effectiveWebsiteDarkMode)
                     injectNotificationBridgeScript(view, tabId, isIncognito)
                     if (!isIncognito && resolvedUrl.startsWith("https://", ignoreCase = true)) {
@@ -880,12 +1005,27 @@ class TabWebViewManager(
                 isUserGesture: Boolean,
                 resultMsg: Message?
             ): Boolean {
-                if (currentSettings.popupBlockingEnabled && !isUserGesture) {
+                val pageUrl = currentPageUrls[tabId]
+                val pageHost = UrlResolver.extractHost(pageUrl).removePrefix("www.")
+                if (currentSettings.popupBlockingEnabled && (isDialog || !isUserGesture)) {
+                    callbacks?.onPopupBlocked?.invoke(pageHost.ifBlank { "popup" })
                     return false
                 }
                 val hitResult = view?.hitTestResult
+                val hitType = hitResult?.type ?: WebView.HitTestResult.UNKNOWN_TYPE
+                val isRealLinkTap = hitType == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                    hitType == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                 val extraUrl = hitResult?.extra
                 if (!extraUrl.isNullOrBlank() && (extraUrl.startsWith("http://") || extraUrl.startsWith("https://"))) {
+                    val targetHost = UrlResolver.extractHost(extraUrl).removePrefix("www.")
+                    if (currentSettings.adBlockEnabled && adBlockEngine.checkShouldBlock(extraUrl, pageUrl) != null) {
+                        callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "ad popup" })
+                        return false
+                    }
+                    if (currentSettings.popupBlockingEnabled && !isRealLinkTap && !isSafeAuthHost(targetHost)) {
+                        callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "popup" })
+                        return false
+                    }
                     callbacks?.onOpenNewTabUrl(extraUrl, isIncognito)
                     return true
                 }
@@ -901,7 +1041,19 @@ class TabWebViewManager(
                                 val target = childReq?.url?.toString().orEmpty()
                                 if (!dispatched && (target.startsWith("http://") || target.startsWith("https://"))) {
                                     dispatched = true
-                                    callbacks?.onOpenNewTabUrl(target, isIncognito)
+                                    val targetHost = UrlResolver.extractHost(target).removePrefix("www.")
+                                    val blockedAsAd = currentSettings.adBlockEnabled &&
+                                        adBlockEngine.checkShouldBlock(target, pageUrl) != null
+                                    val blockedAsPopunder = currentSettings.popupBlockingEnabled &&
+                                        !isRealLinkTap &&
+                                        pageHost.isNotBlank() &&
+                                        !AdBlockEngine.isSameSite(targetHost, pageHost) &&
+                                        !isSafeAuthHost(targetHost)
+                                    if (blockedAsAd || blockedAsPopunder) {
+                                        callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "popunder" })
+                                    } else {
+                                        callbacks?.onOpenNewTabUrl(target, isIncognito)
+                                    }
                                     childView?.let { wv ->
                                         wv.post { destroyWebViewSafely(wv, clearData = isIncognito) }
                                     }
@@ -1011,6 +1163,336 @@ class TabWebViewManager(
         }
     }
 
+    private fun injectBuiltInExtensions(webView: WebView, pageUrl: String?) {
+        if (pageUrl.isNullOrBlank()) return
+        if (!pageUrl.startsWith("http://", ignoreCase = true) && !pageUrl.startsWith("https://", ignoreCase = true)) return
+        val js = NovaExtensionEngine.buildBuiltInExtensionJs(
+            enabledBuiltIns = currentSettings.enabledBuiltInExtensions,
+            pageUrl = pageUrl
+        )
+        runCatching { webView.evaluateJavascript(js, null) }
+    }
+
+    private fun injectUserExtensions(webView: WebView, pageUrl: String?, atStart: Boolean) {
+        if (pageUrl.isNullOrBlank()) return
+        val matching = currentSettings.userExtensions.filter { ext ->
+            ext.enabled && ext.runAtDocumentStart == atStart && NovaExtensionEngine.matchesUrl(ext, pageUrl)
+        }
+        matching.forEach { ext ->
+            runCatching {
+                webView.evaluateJavascript(NovaExtensionEngine.buildUserExtensionJs(ext), null)
+            }
+        }
+    }
+
+    private fun injectBackgroundMediaScript(webView: WebView, tabId: String, pageUrl: String?) {
+        val current = pageUrl ?: currentPageUrls[tabId].orEmpty()
+        if (!current.startsWith("http://", ignoreCase = true) && !current.startsWith("https://", ignoreCase = true)) return
+        val bgAllowed = isBackgroundAudioAllowedForUrl(current)
+        val js = """
+            (function() {
+                try {
+                    window.__novaBgAudioAllowed = $bgAllowed;
+                    if (window.__novaMediaBridgeBound) return;
+                    window.__novaMediaBridgeBound = true;
+
+                    var origHiddenDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden') ||
+                        Object.getOwnPropertyDescriptor(document, 'hidden');
+                    var origVisDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState') ||
+                        Object.getOwnPropertyDescriptor(document, 'visibilityState');
+
+                    try {
+                        Object.defineProperty(document, 'hidden', {
+                            configurable: true,
+                            get: function() {
+                                if (window.__novaBgAudioAllowed) return false;
+                                return origHiddenDesc && origHiddenDesc.get ? origHiddenDesc.get.call(document) : false;
+                            }
+                        });
+                        Object.defineProperty(document, 'webkitHidden', {
+                            configurable: true,
+                            get: function() {
+                                return document.hidden;
+                            }
+                        });
+                        Object.defineProperty(document, 'visibilityState', {
+                            configurable: true,
+                            get: function() {
+                                if (window.__novaBgAudioAllowed) return 'visible';
+                                return origVisDesc && origVisDesc.get ? origVisDesc.get.call(document) : 'visible';
+                            }
+                        });
+                    } catch (e) {}
+
+                    ['visibilitychange', 'webkitvisibilitychange'].forEach(function(evName) {
+                        window.addEventListener(evName, function(e) {
+                            if (window.__novaBgAudioAllowed) {
+                                e.stopImmediatePropagation();
+                            }
+                        }, true);
+                        document.addEventListener(evName, function(e) {
+                            if (window.__novaBgAudioAllowed) {
+                                e.stopImmediatePropagation();
+                            }
+                        }, true);
+                    });
+
+                    function reportMediaState() {
+                        if (!window.__novaMediaBridge) return;
+                        var list = document.querySelectorAll('video, audio');
+                        var anyAudiblePlaying = false;
+                        for (var i = 0; i < list.length; i++) {
+                            var m = list[i];
+                            if (!m.paused && !m.ended && !m.muted && m.readyState >= 2) {
+                                anyAudiblePlaying = true;
+                                break;
+                            }
+                        }
+                        window.__novaMediaBridge.onPlaybackState(
+                            window.location.href || '',
+                            document.title || '',
+                            anyAudiblePlaying
+                        );
+                    }
+
+                    ['play', 'playing', 'pause', 'ended', 'emptied', 'volumechange'].forEach(function(ev) {
+                        document.addEventListener(ev, function(e) {
+                            if (e && e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) {
+                                reportMediaState();
+                            }
+                        }, true);
+                    });
+
+                    setTimeout(reportMediaState, 400);
+                } catch (e) {}
+            })();
+        """.trimIndent()
+        runCatching { webView.evaluateJavascript(js, null) }
+    }
+
+    private inner class NovaMediaJsBridge(
+        private val tabId: String
+    ) {
+        @JavascriptInterface
+        fun onPlaybackState(url: String?, title: String?, playing: Boolean) {
+            val host = UrlResolver.extractHost(url ?: currentPageUrls[tabId]).removePrefix("www.")
+            if (host.isBlank()) return
+            val cleanTitle = title?.trim().orEmpty().ifBlank { host }
+            mainHandler.post {
+                if (playing) {
+                    activeAudioTabs[tabId] = host to cleanTitle
+                } else {
+                    activeAudioTabs.remove(tabId)
+                }
+                callbacks?.onMediaPlaybackChanged?.invoke(tabId, host, cleanTitle, playing)
+            }
+        }
+    }
+
+    private fun isSafeAuthHost(host: String): Boolean {
+        val normalized = host.trim().lowercase().trimEnd('.')
+        if (normalized.isEmpty()) return false
+        val exactAuthHosts = setOf(
+            "accounts.google.com",
+            "accounts.youtube.com",
+            "appleid.apple.com",
+            "login.live.com",
+            "login.microsoftonline.com",
+            "github.com",
+            "discord.com",
+            "facebook.com",
+            "m.facebook.com",
+            "www.facebook.com",
+            "x.com",
+            "api.twitter.com",
+            "paypal.com",
+            "www.paypal.com",
+            "checkout.stripe.com",
+            "api.razorpay.com"
+        )
+        if (exactAuthHosts.contains(normalized)) return true
+        return normalized.startsWith("accounts.") ||
+            normalized.startsWith("auth.") ||
+            normalized.startsWith("login.") ||
+            normalized.startsWith("oauth.") ||
+            normalized.startsWith("sso.") ||
+            normalized.startsWith("signin.") ||
+            normalized.contains(".oauth.") ||
+            normalized.endsWith(".auth0.com") ||
+            normalized.endsWith(".okta.com")
+    }
+
+    /**
+     * Blocks YouTube pre-roll/mid-roll/feed ads by pruning player ad JSON payloads,
+     * hiding ad slots via CSS, and safely skipping any active ad playback fallback
+     * without interfering with organic video playback or controls.
+     */
+    private fun injectYouTubeAdBlockerScript(webView: WebView, pageUrl: String?) {
+        if (!currentSettings.adBlockEnabled) return
+        val host = runCatching { android.net.Uri.parse(pageUrl)?.host?.lowercase()?.trimEnd('.') }.getOrNull().orEmpty()
+        if (host != "youtube.com" && !host.endsWith(".youtube.com") && host != "youtu.be") return
+        if (adBlockEngine.isHostAllowlisted(host)) return
+
+        val js = """
+            (function() {
+                function ensureStyle() {
+                    var styleId = 'nova-yt-ad-hide';
+                    if (document.getElementById(styleId)) return;
+                    var style = document.createElement('style');
+                    style.id = styleId;
+                    style.textContent =
+                        'ytd-ad-slot-renderer, ytd-banner-promo-renderer, ytd-video-masthead-ad-v3-renderer,' +
+                        ' ytd-primetime-promo-renderer, ytd-statement-banner-renderer, ytd-in-feed-ad-layout-renderer,' +
+                        ' ytd-display-ad-renderer, ytd-promoted-sparkles-web-renderer, ytd-promoted-sparkles-text-search-renderer,' +
+                        ' ytd-action-companion-ad-renderer, ytd-companion-slot-renderer,' +
+                        ' ytm-promoted-sparkles-web-renderer, ytm-promoted-sparkles-text-search-renderer,' +
+                        ' ytm-companion-ad-renderer, ytm-promoted-video-renderer, ytm-ad-slot-renderer, ad-slot-renderer,' +
+                        ' #masthead-ad, #player-ads, .ytp-ad-overlay-container, .ytp-ad-image-overlay,' +
+                        ' .ytp-ad-text-overlay, .ytp-ad-action-interstitial, ytm-mealbar-promo-renderer,' +
+                        ' ytd-rich-item-renderer:has(ytd-ad-slot-renderer),' +
+                        ' ytm-rich-item-renderer:has(ytm-ad-slot-renderer),' +
+                        ' ytd-reel-video-renderer:has(ytd-ad-slot-renderer) {' +
+                        ' display: none !important; visibility: hidden !important; height: 0 !important; min-height: 0 !important; }' +
+                        ' .html5-video-player.ad-showing .ytp-ad-player-overlay,' +
+                        ' .html5-video-player.ad-showing .ytp-ad-player-overlay-layout { opacity: 0 !important; }';
+                    var target = document.head || document.documentElement;
+                    if (target) target.appendChild(style);
+                }
+
+                function pruneAds(root) {
+                    if (!root || typeof root !== 'object') return root;
+                    var keys = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
+                    var stack = [root];
+                    var seen = typeof Set === 'function' ? new Set() : null;
+                    var steps = 0;
+                    while (stack.length > 0 && steps < 400) {
+                        steps++;
+                        var cur = stack.pop();
+                        if (!cur || typeof cur !== 'object') continue;
+                        if (seen) {
+                            if (seen.has(cur)) continue;
+                            seen.add(cur);
+                        }
+                        for (var i = 0; i < keys.length; i++) {
+                            var k = keys[i];
+                            if (Object.prototype.hasOwnProperty.call(cur, k)) {
+                                if (Array.isArray(cur[k])) {
+                                    cur[k] = [];
+                                } else {
+                                    delete cur[k];
+                                }
+                            }
+                        }
+                        if (cur.playerResponse && typeof cur.playerResponse === 'object') {
+                            stack.push(cur.playerResponse);
+                        }
+                        if (Array.isArray(cur)) {
+                            for (var a = 0; a < cur.length && a < 12; a++) {
+                                if (cur[a] && typeof cur[a] === 'object') stack.push(cur[a]);
+                            }
+                        }
+                    }
+                    return root;
+                }
+
+                function skipActiveAd() {
+                    var player = document.querySelector('.html5-video-player.ad-showing, .html5-video-player.ad-interrupting');
+                    var video = document.querySelector('.html5-video-player video, video.html5-main-video');
+                    if (player && video) {
+                        var skipBtn = document.querySelector(
+                            '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, ' +
+                            'button[id^="skip-button"], .ytp-ad-skip-button-container button, .ytm-skip-ad-button'
+                        );
+                        if (skipBtn && typeof skipBtn.click === 'function') {
+                            skipBtn.click();
+                        }
+                        if (window.__novaAdMutedByUs === undefined) {
+                            window.__novaAdWasMuted = !!video.muted;
+                            window.__novaAdMutedByUs = true;
+                        }
+                        video.muted = true;
+                        if (isFinite(video.duration) && video.duration > 0.35 && video.currentTime < video.duration - 0.15) {
+                            video.currentTime = video.duration;
+                        }
+                        if (video.playbackRate < 8) {
+                            video.playbackRate = 16;
+                        }
+                    } else if (video && window.__novaAdMutedByUs) {
+                        video.muted = !!window.__novaAdWasMuted;
+                        if (video.playbackRate > 4) {
+                            video.playbackRate = 1;
+                        }
+                        window.__novaAdMutedByUs = undefined;
+                    }
+                    var enforcement = document.querySelector('ytd-enforcement-message-view-model');
+                    if (enforcement) {
+                        var dialog = enforcement.closest('tp-yt-paper-dialog');
+                        if (dialog) dialog.style.display = 'none';
+                        enforcement.style.display = 'none';
+                        if (video && video.paused) {
+                            try { video.play(); } catch (e) {}
+                        }
+                    }
+                }
+
+                ensureStyle();
+                try {
+                    if (window.ytInitialPlayerResponse) pruneAds(window.ytInitialPlayerResponse);
+                } catch (e) {}
+
+                if (window.__novaYtShieldActive) {
+                    skipActiveAd();
+                    return;
+                }
+                window.__novaYtShieldActive = true;
+
+                try {
+                    var origParse = JSON.parse;
+                    JSON.parse = function(text, reviver) {
+                        var parsed = origParse.apply(this, arguments);
+                        if (parsed && typeof parsed === 'object') {
+                            if ('adPlacements' in parsed || 'playerAds' in parsed || 'adSlots' in parsed || 'playerResponse' in parsed) {
+                                pruneAds(parsed);
+                            }
+                        }
+                        return parsed;
+                    };
+                } catch (e) {}
+
+                try {
+                    if (typeof Response !== 'undefined' && Response.prototype && Response.prototype.json) {
+                        var origJson = Response.prototype.json;
+                        Response.prototype.json = function() {
+                            return origJson.apply(this, arguments).then(function(data) {
+                                return pruneAds(data);
+                            });
+                        };
+                    }
+                } catch (e) {}
+
+                try {
+                    var storedPlayerResp = window.ytInitialPlayerResponse ? pruneAds(window.ytInitialPlayerResponse) : undefined;
+                    Object.defineProperty(window, 'ytInitialPlayerResponse', {
+                        configurable: true,
+                        get: function() { return storedPlayerResp; },
+                        set: function(v) { storedPlayerResp = pruneAds(v); }
+                    });
+                } catch (e) {}
+
+                window.addEventListener('yt-navigate-finish', function() {
+                    ensureStyle();
+                    try {
+                        if (window.ytInitialPlayerResponse) pruneAds(window.ytInitialPlayerResponse);
+                    } catch (e) {}
+                    skipActiveAd();
+                }, true);
+
+                setInterval(skipActiveAd, 350);
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
+    }
+
     /**
      * Prevents WebRTC ICE/STUN requests from exposing the device's real IP while Multi-Country
      * Onion VPN is active.
@@ -1048,8 +1530,46 @@ class TabWebViewManager(
      * Dynamically adapts full-bleed WebView top & bottom safe-area padding to the user's
      * Top Bar & Bottom Bar visibility preferences, updating in-place without reloading.
      */
+    private fun injectCosmeticAdHideCss(webView: WebView, pageUrl: String?) {
+        val pageHost = UrlResolver.extractHost(pageUrl).removePrefix("www.")
+        val active = currentSettings.adBlockEnabled &&
+            (pageHost.isBlank() || !adBlockEngine.isHostAllowlisted(pageHost))
+        val js = if (!active) {
+            """
+            (function() {
+                var el = document.getElementById('__nova_cosmetic_ad_hide__');
+                if (el) el.remove();
+            })();
+            """.trimIndent()
+        } else {
+            """
+            (function() {
+                try {
+                    var id = '__nova_cosmetic_ad_hide__';
+                    var s = document.getElementById(id);
+                    if (!s) {
+                        s = document.createElement('style');
+                        s.id = id;
+                        s.textContent =
+                            'ins.adsbygoogle, [data-ad-slot], [data-ad-client], ' +
+                            'div[id^="div-gpt-ad"], iframe[id^="google_ads_iframe"], ' +
+                            'iframe[src*="doubleclick.net"], iframe[src*="googlesyndication.com"], ' +
+                            '.OUTBRAIN, [id^="taboola-"], .taboola-container, amp-ad, amp-sticky-ad { ' +
+                            'display: none !important; height: 0 !important; min-height: 0 !important; ' +
+                            'visibility: hidden !important; pointer-events: none !important; }';
+                        (document.head || document.documentElement).appendChild(s);
+                    }
+                } catch (e) {}
+            })();
+            """.trimIndent()
+        }
+        runCatching { webView.evaluateJavascript(js, null) }
+    }
+
     private fun injectFloatingGlassSafeInsets(webView: WebView) {
-        val bottomPadCss = if (currentSettings.showBottomBar) "92px" else "0px"
+        val topPadCss = if (currentSettings.showTopBar) "54px" else "0px"
+        val scrollPadTopCss = if (currentSettings.showTopBar) "58px" else "8px"
+        val bottomPadCss = if (currentSettings.showBottomBar) "84px" else "0px"
         val js = """
             (function() {
                 try {
@@ -1069,11 +1589,11 @@ class TabWebViewManager(
                         style.id = id;
                         (document.head || document.documentElement).appendChild(style);
                     }
-                    // WebView container already clears the Android status bar & Top Floating Omnibox;
-                    // reserve only bottom clearance so fixed/top site headers (e.g. Google Search) stay clickable.
+                    // WebView container already starts below the Android status bar; apply subtle
+                    // page-background top padding for the compact 44dp Liquid Glass pill with zero black gaps.
                     style.textContent =
-                        'html { scroll-padding-top: 12px !important; } ' +
-                        'body { padding-bottom: $bottomPadCss !important; box-sizing: border-box !important; }';
+                        'html { scroll-padding-top: $scrollPadTopCss !important; } ' +
+                        'body { padding-top: $topPadCss !important; padding-bottom: $bottomPadCss !important; box-sizing: border-box !important; }';
                 } catch (e) {}
             })();
         """.trimIndent()

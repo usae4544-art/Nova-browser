@@ -44,6 +44,7 @@ object GitHubUpdateChecker {
             val request = Request.Builder()
                 .url(GITHUB_LATEST_RELEASE_API)
                 .header("Accept", "application/vnd.github+json")
+                .header("Cache-Control", "no-cache")
                 .header("User-Agent", "NovaBrowser-Android/$currentVersion")
                 .build()
 
@@ -62,6 +63,11 @@ object GitHubUpdateChecker {
         if (jsonBody.isBlank()) return null
         return runCatching { LightweightJsonParser(jsonBody).parseValue() as? Map<String, Any?> }
             .getOrNull()
+    }
+
+    fun parseJsonAny(jsonBody: String): Any? {
+        if (jsonBody.isBlank()) return null
+        return runCatching { LightweightJsonParser(jsonBody).parseValue() }.getOrNull()
     }
 
     fun parseLatestReleaseJson(jsonBody: String, currentVersion: String): AppUpdateInfo? {
@@ -290,7 +296,7 @@ object GitHubUpdateChecker {
     }
 
     private fun cleanReleaseNotes(raw: String): String {
-        if (raw.isBlank()) return "Performance improvements, Liquid Glass polish, and bug fixes."
+        if (raw.isBlank()) return "Performance improvements, Pro UI polish, and bug fixes."
         return raw.lines()
             .asSequence()
             .map { line ->
@@ -310,6 +316,6 @@ object GitHubUpdateChecker {
             }
             .take(8)
             .joinToString("\n")
-            .ifBlank { "Performance improvements, Liquid Glass polish, and bug fixes." }
+            .ifBlank { "Performance improvements, Pro UI polish, and bug fixes." }
     }
 }

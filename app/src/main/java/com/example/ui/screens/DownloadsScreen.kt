@@ -63,6 +63,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -115,6 +116,8 @@ fun DownloadsScreen(
     var showNewDownloadDialog by remember { mutableStateOf(false) }
     var showFolderDialog by remember { mutableStateOf(false) }
     var activeFilter by remember { mutableStateOf("ALL") }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    var pendingDeleteInstalledApk by remember { mutableStateOf<Pair<DownloadEntity, String>?>(null) }
     var canInstallUnknownApps by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -125,8 +128,11 @@ fun DownloadsScreen(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                canInstallUnknownApps = runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumeTick += 1
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    canInstallUnknownApps = runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -339,14 +345,30 @@ fun DownloadsScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(filteredDownloads, key = { it.id }) { item ->
+                        val installedPkg = remember(item.id, item.filePath, item.downloadStatus, resumeTick) {
+                            if (item.fileName.endsWith(".apk", ignoreCase = true) &&
+                                item.downloadStatus == DownloadStatus.COMPLETED
+                            ) {
+                                NovaDownloadManager.findInstalledApkPackage(context, item.filePath)
+                            } else {
+                                null
+                            }
+                        }
                         DownloadItemCard(
                             item = item,
+                            installedPackageName = installedPkg,
                             onPause = { onPause(item.id) },
                             onResume = { onResume(item.id) },
                             onRetry = { onRetry(item.id) },
                             onOpen = { onOpen(item) },
                             onShare = { onShare(item) },
-                            onDelete = { onDelete(item.id) },
+                            onDelete = {
+                                if (installedPkg != null) {
+                                    pendingDeleteInstalledApk = item to installedPkg
+                                } else {
+                                    onDelete(item.id)
+                                }
+                            },
                             modifier = Modifier.animateItem(
                                 fadeInSpec = androidx.compose.animation.core.tween(200),
                                 fadeOutSpec = androidx.compose.animation.core.tween(180),
@@ -357,6 +379,49 @@ fun DownloadsScreen(
                             )
                         )
                     }
+                }
+            }
+        }
+    }
+
+    pendingDeleteInstalledApk?.let { (apkItem, pkgName) ->
+        LiquidGlassModalDialog(onDismissRequest = { pendingDeleteInstalledApk = null }) {
+            Text("Delete & Uninstall App?", style = MaterialTheme.typography.titleLarge)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "${apkItem.fileName} ($pkgName) is installed on this phone. Remove both the APK file and the installed app?",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Button(
+                onClick = {
+                    pendingDeleteInstalledApk = null
+                    NovaDownloadManager.uninstallPackage(context, pkgName)
+                    onDelete(apkItem.id)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = CoralDanger),
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.fillMaxWidth().height(44.dp)
+            ) {
+                Text("Uninstall App & Delete File", color = Color.White)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                TextButton(
+                    onClick = { pendingDeleteInstalledApk = null },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Cancel")
+                }
+                OutlinedButton(
+                    onClick = {
+                        pendingDeleteInstalledApk = null
+                        onDelete(apkItem.id)
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Delete File Only")
                 }
             }
         }
@@ -663,6 +728,7 @@ fun LiveDownloadFloatingCard(
 @Composable
 private fun DownloadItemCard(
     item: DownloadEntity,
+    installedPackageName: String? = null,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onRetry: () -> Unit,
@@ -718,10 +784,14 @@ private fun DownloadItemCard(
                     )
                     val sourceHost = UrlResolver.extractHost(item.url).ifBlank { "Local / Data" }
                     Text(
-                        text = "${status.name.lowercase().replaceFirstChar { it.uppercase() }} · " +
-                            NovaDownloadManager.formatBytes(item.downloadedBytes) +
-                            (if (item.totalBytes > 0) " / ${NovaDownloadManager.formatBytes(item.totalBytes)}" else "") +
-                            " · $sourceHost",
+                        text = buildString {
+                            append(status.name.lowercase().replaceFirstChar { it.uppercase() })
+                            if (installedPackageName != null) append(" · Installed")
+                            append(" · ")
+                            append(NovaDownloadManager.formatBytes(item.downloadedBytes))
+                            if (item.totalBytes > 0) append(" / ${NovaDownloadManager.formatBytes(item.totalBytes)}")
+                            append(" · $sourceHost")
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = statusColor,
                         maxLines = 1,

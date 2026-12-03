@@ -1,0 +1,8 @@
+## What's New in Nova Browser v1.0.11
+
+- **Brave-Better Ad, Tracker & YouTube Ad Blocking:** Bundled 216k+ offline OISD, AdGuard, EasyList, and EasyPrivacy rules with HTTP `403` blocking, cosmetic ad slot hiding, and multi-layer YouTube pre-roll/mid-roll/ad-break shielding without interrupting video playback or breaking logins.
+- **Strict Pop-Up & Redirect Blocking:** Silently blocks ad pop-ups, cross-site pop-unders, and sneaky redirects while keeping legitimate OAuth sign-in windows intact.
+- **Background Sound, Hardware Video & PiP (`Ask` / `Always` / `Off` in Settings):** Keep YouTube and all website sound playing smoothly when switching tabs, visiting Home, or locking the screen, plus Picture-in-Picture & hardware video acceleration.
+- **Extensions & Userscripts Support (In Settings):** Toggle built-in extensions (YouTube Shorts & Distraction Shield, Cookie Popup Auto-Reject, Unlock Copy & Right-Click, Tracking Link Cleaner, Crisp Focus Readability) and import custom `.user.js` or JS/CSS scripts via file, URL, or editor.
+- **Real File Delete, APK Uninstall & Cleaner Updates:** Deleting any file in Downloads now deletes both internal and public device Download copies (plus one-tap Uninstall App & Delete for installed APKs), and in-app GitHub updates verify APK integrity and clear stale downloads automatically.
+- **Chronograph Watch-Style Boot Animation & Zero-Lag Pro UI:** Replaced heavy runtime blur/shader passes and old splash text with a crisp, smooth hardware-watch style animated startup, steady webview insets (no black top bar or scroll jump), and sleek in-app animated alerts.

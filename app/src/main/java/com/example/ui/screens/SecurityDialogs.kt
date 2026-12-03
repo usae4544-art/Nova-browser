@@ -45,7 +45,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Shield
@@ -131,8 +133,7 @@ fun LiquidGlassModalDialog(
         )
     }
     val progress = enterAnim.value.coerceIn(0f, 1f)
-    val modalScale = 0.90f + 0.10f * progress
-    val modalBlur = ((1f - progress) * 7f).dp
+    val modalScale = 0.92f + 0.08f * progress
 
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -163,13 +164,6 @@ fun LiquidGlassModalDialog(
                         scaleY = modalScale
                         alpha = progress
                     }
-                    .then(
-                        if (modalBlur > 0.4.dp) {
-                            Modifier.blur(radius = modalBlur, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-                        } else {
-                            Modifier
-                        }
-                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -952,17 +946,6 @@ fun AppUpdateLiquidGlassDialog(
     val isDownloading = status == DownloadStatus.DOWNLOADING || status == DownloadStatus.QUEUED
     val isFailed = status == DownloadStatus.FAILED
 
-    val pulse = rememberInfiniteTransition(label = "update_badge_pulse")
-    val haloScale by pulse.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.14f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "update_halo_scale"
-    )
-
     LaunchedEffect(updateInfo.releaseTag, badgeCenter) {
         if (badgeCenter != Offset.Zero) {
             sakugaVfx?.triggerThemeSplash(badgeCenter)
@@ -980,13 +963,12 @@ fun AppUpdateLiquidGlassDialog(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
-                        .scale(haloScale)
+                        .size(70.dp)
                         .clip(CircleShape)
                         .background(
                             Brush.radialGradient(
                                 listOf(
-                                    glass.accentStart.copy(alpha = 0.28f),
+                                    glass.accentStart.copy(alpha = 0.24f),
                                     Color.Transparent
                                 )
                             )
@@ -1320,6 +1302,79 @@ fun SignatureConflictDialog(
                     Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Uninstall & Install", color = Color.Black)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BackgroundAudioAskBar(
+    host: String,
+    onAllowSite: () -> Unit,
+    onAlwaysAllSites: () -> Unit,
+    onDeny: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalNovaGlassColors.current
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(22.dp),
+        strong = true,
+        accentBorder = true,
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 460.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Headphones,
+                    contentDescription = null,
+                    tint = glass.accentStart,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Play sound in background?",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = "$host · Keeps playing on tab switch & lock screen",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedButton(
+                    onClick = onDeny,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Off", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onAllowSite,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("This Site", maxLines = 1)
+                }
+                Button(
+                    onClick = onAlwaysAllSites,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Always", maxLines = 1)
                 }
             }
         }

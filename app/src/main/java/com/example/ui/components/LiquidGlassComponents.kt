@@ -62,6 +62,7 @@ import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.VpnLock
@@ -148,22 +149,11 @@ fun Modifier.consumeAllTouches(): Modifier = pointerInput(Unit) {
 fun NovaWallpaperBackground(
     isIncognito: Boolean,
     modifier: Modifier = Modifier,
-    backdropBlur: Dp = 0.dp
+    @Suppress("UNUSED_PARAMETER") backdropBlur: Dp = 0.dp
 ) {
     val glass = LocalNovaGlassColors.current
-    val animatedBlur by animateDpAsState(
-        targetValue = backdropBlur,
-        animationSpec = tween(durationMillis = 220),
-        label = "wallpaper_backdrop_blur"
-    )
 
-    val blurModifier = if (animatedBlur > 0.5.dp) {
-        Modifier.blur(radius = animatedBlur, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-    } else {
-        Modifier
-    }
-
-    Box(modifier = modifier.fillMaxSize().then(blurModifier)) {
+    Box(modifier = modifier.fillMaxSize()) {
         if (glass.isDark) {
             val drawableId = if (isIncognito) {
                 R.drawable.img_incognito_bg_1795429851061
@@ -332,45 +322,8 @@ fun LiquidGlassSurface(
     )
 }
 
-private const val LIQUID_GLASS_AGSL_SHADER = """
-uniform shader content;
-uniform float2 uResolution;
-uniform float uTime;
-uniform float4 uAccent;
-uniform float uIsDark;
-
-half4 main(float2 fragCoord) {
-    float2 size = max(uResolution, float2(1.0));
-    float2 uv = fragCoord / size;
-    float radius = min(size.x, size.y) * 0.5;
-    float2 halfSize = size * 0.5;
-    float2 p = fragCoord - halfSize;
-    float2 q = abs(p) - (halfSize - float2(radius));
-    float dist = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
-
-    float edgeMask = smoothstep(-20.0, 0.0, dist) * (1.0 - step(0.5, dist));
-    float2 normal = normalize(p + float2(0.0001));
-    half4 base = content.eval(fragCoord - normal * (edgeMask * 2.6));
-
-    float topDome = clamp(1.0 - uv.y * 1.75, 0.0, 1.0) * (uIsDark > 0.5 ? 0.08 : 0.045);
-    float sheenPos = fract(uTime * 0.14);
-    float diag = uv.x * 0.72 + uv.y * 0.28;
-    float delta = (diag - sheenPos * 1.4 + 0.2) * 5.0;
-    float sheen = exp(-(delta * delta)) * (uIsDark > 0.5 ? 0.09 : 0.065);
-
-    float rimGlow = edgeMask * (uIsDark > 0.5 ? 0.22 : 0.11);
-    half3 prismBase = uIsDark > 0.5 ? half3(1.0) : mix(half3(0.88), uAccent.rgb, 0.35);
-    half3 prism = mix(prismBase, uAccent.rgb, 0.42 + 0.34 * sin(uv.x * 3.8 + uTime));
-
-    half3 rgb = base.rgb + prism * (rimGlow + sheen) + half3(topDome);
-    return half4(clamp(rgb, half3(0.0), half3(1.0)), base.a);
-}
-"""
-
 /**
- * Transparent iPhone (iOS 26 style) Liquid Glass floating capsule:
- * Optical AGSL meniscus refraction shader on Android 13+ (applied purely to the glass substrate
- * so foreground text/icons stay razor-sharp), curved top dome caustic highlight, and flowing prism rim.
+ * Crisp matte Pro floating capsule with metallic bezel border and zero RenderEffect shader overhead.
  */
 @Composable
 fun IphoneLiquidGlassPill(
@@ -381,36 +334,28 @@ fun IphoneLiquidGlassPill(
     val glass = LocalNovaGlassColors.current
     val pillShape = RoundedCornerShape(50)
 
-    val agslShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { RuntimeShader(LIQUID_GLASS_AGSL_SHADER) }.getOrNull()
-        } else {
-            null
-        }
-    }
-
     val glassBodyBrush = remember(glass.isDark, glass.isIncognito, accentGlow) {
         if (glass.isDark) {
             if (glass.isIncognito) {
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF1E1338).copy(alpha = if (accentGlow) 0.94f else 0.89f),
-                        Color(0xFF120B24).copy(alpha = if (accentGlow) 0.96f else 0.92f)
+                        Color(0xFF1D1333).copy(alpha = 0.96f),
+                        Color(0xFF110B20).copy(alpha = 0.98f)
                     )
                 )
             } else {
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF131D40).copy(alpha = if (accentGlow) 0.93f else 0.88f),
-                        Color(0xFF0A1026).copy(alpha = if (accentGlow) 0.96f else 0.92f)
+                        Color(0xFF141B2D).copy(alpha = 0.96f),
+                        Color(0xFF0A0E19).copy(alpha = 0.98f)
                     )
                 )
             }
         } else {
             Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFFE1EAF7).copy(alpha = if (accentGlow) 0.88f else 0.84f),
-                    Color(0xFFCBD8EE).copy(alpha = if (accentGlow) 0.84f else 0.79f)
+                    Color(0xFFF6F9FE),
+                    Color(0xFFE7EFFA)
                 )
             )
         }
@@ -421,136 +366,46 @@ fun IphoneLiquidGlassPill(
             Brush.linearGradient(
                 colors = listOf(
                     glass.accentStart.copy(alpha = 0.52f),
-                    Color.White.copy(alpha = if (glass.isDark) 0.24f else 0.44f),
+                    Color.White.copy(alpha = if (glass.isDark) 0.20f else 0.48f),
                     glass.accentEnd.copy(alpha = 0.36f)
-                ),
-                start = Offset(0f, 0f),
-                end = Offset(450f, 140f)
+                )
             )
         } else if (glass.isDark) {
             Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.28f),
-                    glass.accentStart.copy(alpha = 0.23f),
-                    glass.accentEnd.copy(alpha = 0.14f)
+                    Color.White.copy(alpha = 0.22f),
+                    glass.accentStart.copy(alpha = 0.18f),
+                    glass.accentEnd.copy(alpha = 0.12f)
                 )
             )
         } else {
             Brush.linearGradient(
                 colors = listOf(
-                    Color(0xFFEAF0FC).copy(alpha = 0.64f),
-                    Color(0xFF60A5FA).copy(alpha = 0.38f),
-                    Color(0xFF6366F1).copy(alpha = 0.34f)
+                    Color(0xFFD8E4F7),
+                    Color(0xFF93C5FD).copy(alpha = 0.55f),
+                    Color(0xFFA5B4FC).copy(alpha = 0.45f)
                 )
             )
-        }
-    }
-
-    var pillSize by remember { mutableStateOf(IntSize.Zero) }
-    val cachedRenderEffect = remember(agslShader, pillSize, glass.isDark, glass.accentStart) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            agslShader != null &&
-            pillSize.width > 0 &&
-            pillSize.height > 0
-        ) {
-            runCatching {
-                agslShader.setFloatUniform(
-                    "uResolution",
-                    pillSize.width.toFloat(),
-                    pillSize.height.toFloat()
-                )
-                agslShader.setFloatUniform("uTime", 2.4f)
-                agslShader.setFloatUniform(
-                    "uAccent",
-                    glass.accentStart.red,
-                    glass.accentStart.green,
-                    glass.accentStart.blue,
-                    1f
-                )
-                agslShader.setFloatUniform("uIsDark", if (glass.isDark) 1f else 0f)
-                RenderEffect
-                    .createRuntimeShaderEffect(agslShader, "content")
-                    .asComposeRenderEffect()
-            }.getOrNull()
-        } else {
-            null
         }
     }
 
     Box(
         modifier = modifier
             .shadow(
-                elevation = 14.dp,
+                elevation = 8.dp,
                 shape = pillShape,
-                ambientColor = Color.Black.copy(alpha = if (glass.isDark) 0.36f else 0.14f),
-                spotColor = if (accentGlow) glass.glowColor else Color.Black.copy(alpha = 0.18f)
+                ambientColor = Color.Black.copy(alpha = if (glass.isDark) 0.42f else 0.14f),
+                spotColor = if (accentGlow) glass.glowColor else Color.Black.copy(alpha = 0.16f)
             )
             .clip(pillShape)
+            .background(glassBodyBrush)
             .border(
                 width = 1.0.dp,
                 brush = refractiveRimBrush,
                 shape = pillShape
-            )
-    ) {
-        // Pure glass substrate layer: receives cached AGSL meniscus refraction on API 33+ with zero per-frame redraws
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .onSizeChanged { if (pillSize != it) pillSize = it }
-                .background(glassBodyBrush)
-                .graphicsLayer {
-                    if (cachedRenderEffect != null) {
-                        renderEffect = cachedRenderEffect
-                    }
-                }
-                .drawWithCache {
-                    val w = size.width
-                    val inset = 1.5.dp.toPx()
-                    val radius = size.height / 2f
-                    val sheenX = if (accentGlow) 0.52f else 0.48f
-                    val sheenBrush = if (w > 0f) {
-                        val cx = sheenX * w
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.White.copy(alpha = if (glass.isDark) 0.06f else 0.07f),
-                                glass.accentStart.copy(alpha = 0.05f),
-                                Color.Transparent
-                            ),
-                            startX = cx - w * 0.28f,
-                            endX = cx + w * 0.28f
-                        )
-                    } else null
-                    val strokeBrush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = if (glass.isDark) 0.16f else 0.22f),
-                            Color.Transparent,
-                            glass.accentStart.copy(alpha = if (glass.isDark) 0.14f else 0.16f)
-                        )
-                    )
-                    val innerSize = Size(
-                        (size.width - inset * 2).coerceAtLeast(0f),
-                        (size.height - inset * 2).coerceAtLeast(0f)
-                    )
-                    val cornerRadius = CornerRadius(radius, radius)
-                    val strokeStyle = Stroke(width = 0.85.dp.toPx())
-                    onDrawWithContent {
-                        drawContent()
-                        if (sheenBrush != null) {
-                            drawRect(brush = sheenBrush)
-                        }
-                        drawRoundRect(
-                            brush = strokeBrush,
-                            topLeft = Offset(inset, inset),
-                            size = innerSize,
-                            cornerRadius = cornerRadius,
-                            style = strokeStyle
-                        )
-                    }
-                }
-        )
-        content()
-    }
+            ),
+        content = content
+    )
 }
 
 data class LiquidSegmentTab(
@@ -1078,31 +933,19 @@ fun LiquidGlassFloatingToast(
         }
     }
 
-    val blurRadius by animateDpAsState(
-        targetValue = if (message != null) 0.dp else 10.dp,
-        animationSpec = tween(durationMillis = 200),
-        label = "toast_blur_transition"
-    )
-
     AnimatedVisibility(
         visible = message != null,
         enter = slideInVertically(
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        ) { it } + fadeIn(tween(220)) + scaleIn(
-            initialScale = 0.86f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioLowBouncy,
-                stiffness = Spring.StiffnessMediumLow
-            )
+            animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+        ) { it / 2 } + fadeIn(tween(170)) + scaleIn(
+            initialScale = 0.92f,
+            animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
         ),
         exit = slideOutVertically(
-            animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing)
-        ) { it / 2 } + fadeOut(tween(190)) + scaleOut(
-            targetScale = 0.90f,
-            animationSpec = tween(190)
+            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+        ) { it / 2 } + fadeOut(tween(140)) + scaleOut(
+            targetScale = 0.94f,
+            animationSpec = tween(140)
         ),
         modifier = modifier
     ) {
@@ -1117,7 +960,8 @@ fun LiquidGlassFloatingToast(
             lower.contains("theme: system") -> Icons.Rounded.BrightnessAuto to glass.accentEnd
             lower.contains("top floating bar") || lower.contains("bottom floating dock") -> Icons.Rounded.ViewAgenda to glass.accentStart
             lower.contains("vpn") -> Icons.Rounded.VpnLock to glass.accentStart
-            lower.contains("shield") || lower.contains("ad") -> Icons.Rounded.Shield to MintSecure
+            lower.contains("background") || lower.contains("audio") || lower.contains("sound") -> Icons.Rounded.Headphones to glass.accentStart
+            lower.contains("popup") || lower.contains("shield") || lower.contains("ad") -> Icons.Rounded.Shield to MintSecure
             lower.contains("history") || lower.contains("cleared") || lower.contains("burned") -> Icons.Rounded.DeleteSweep to CoralDanger
             lower.contains("bookmark") -> Icons.Rounded.Bookmark to glass.accentStart
             lower.contains("fingerprint") || lower.contains("biometric") -> Icons.Rounded.Fingerprint to glass.accentEnd
@@ -1125,12 +969,6 @@ fun LiquidGlassFloatingToast(
             lower.contains("notification") -> Icons.Rounded.NotificationsActive to glass.accentStart
             lower.contains("denied") || lower.contains("failed") || lower.contains("error") || lower.contains("invalid") || lower.contains("disabled") || lower.contains("blocked") -> Icons.Rounded.Warning to AmberWarning
             else -> Icons.Rounded.CheckCircle to MintSecure
-        }
-
-        val blurMod = if (blurRadius > 0.5.dp) {
-            Modifier.blur(radius = blurRadius, edgeTreatment = BlurredEdgeTreatment.Unbounded)
-        } else {
-            Modifier
         }
 
         val sakugaVfx = LocalSakugaVfx.current
@@ -1153,7 +991,6 @@ fun LiquidGlassFloatingToast(
                     pillCenterInRoot = bounds.center
                     pillWidthPx = bounds.width
                 }
-                .then(blurMod)
                 .clickable(onClick = onDismiss)
                 .testTag("liquid_glass_floating_toast")
         ) {

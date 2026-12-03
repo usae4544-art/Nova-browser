@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Nova Browser</string>
-    <string name="nova_brand_display">NOVA</string>
-    <string name="nova_brand_subtitle">LIQUID GLASS BROWSER</string>
+    <string name="nova_brand_display">NOVA PRO</string>
+    <string name="nova_brand_subtitle">FAST · SHIELDED · BROWSER</string>
     <string name="search_hint">Search Google or type URL</string>
     <string name="incognito_search_hint">Private search or URL</string>
     <string name="cd_back">Go back</string>

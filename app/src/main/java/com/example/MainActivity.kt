@@ -71,6 +71,7 @@ import com.example.ui.components.rememberSakugaVfxController
 import kotlinx.coroutines.delay
 import com.example.ui.screens.AdBlockDashboardScreen
 import com.example.ui.screens.AppUpdateLiquidGlassDialog
+import com.example.ui.screens.BackgroundAudioAskBar
 import com.example.ui.screens.BookmarksScreen
 import com.example.ui.screens.BrowserMainScreen
 import com.example.ui.screens.BrowserMenuOverlay
@@ -107,6 +108,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         enableEdgeToEdge()
         handleIncomingIntent(intent)
 
@@ -194,6 +196,7 @@ fun NovaBrowserApp(
     val availableAppUpdate by viewModel.availableAppUpdate.collectAsStateWithLifecycle()
     val isCheckingForUpdates by viewModel.isCheckingForUpdates.collectAsStateWithLifecycle()
     val pendingSignatureConflict by viewModel.pendingSignatureConflict.collectAsStateWithLifecycle()
+    val pendingBackgroundAudioHost by viewModel.pendingBackgroundAudioHost.collectAsStateWithLifecycle()
     val updateDownload by viewModel.updateDownloadEntity.collectAsStateWithLifecycle()
     val homeAdDismissed by viewModel.homeAdBannerDismissed.collectAsStateWithLifecycle()
     val homeAdController = remember { NovaHomeAdController(NovaAdSlot.BANNER_320X50) }
@@ -289,9 +292,10 @@ fun NovaBrowserApp(
 
     val latestNotificationsEnabled by rememberUpdatedState(settings.notificationsEnabled)
 
-    // Immediate system notification on completed download (live progress card handles interactive UI)
+    // Immediate in-app animated alert + optional OS notification on completed download
     LaunchedEffect(Unit) {
         viewModel.completedDownloads.collect { finished ->
+            viewModel.emitMessage("Download ready: ${finished.fileName}")
             if (latestNotificationsEnabled) {
                 viewModel.downloadManager.showDownloadCompletedNotification(finished.fileName)
             }
@@ -425,38 +429,26 @@ fun NovaBrowserApp(
                 effectiveDarkTheme = effectiveDarkTheme
             )
 
-            // Smooth Animated Liquid Glass Overlay Transitions
+            // Crisp Pro Overlay Transitions (GPU-only tween for zero lag)
             AnimatedContent(
                 targetState = activeOverlay,
                 transitionSpec = {
                     if (targetState == BrowserOverlay.Menu) {
                         (slideInVertically(
-                            animationSpec = androidx.compose.animation.core.spring(
-                                dampingRatio = 0.80f,
-                                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
-                            )
-                        ) { it / 2 } +
-                            fadeIn(tween(210)) +
-                            scaleIn(
-                                initialScale = 0.94f,
-                                animationSpec = androidx.compose.animation.core.spring(
-                                    dampingRatio = 0.82f,
-                                    stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
-                                )
-                            ))
-                            .togetherWith(fadeOut(tween(150)))
+                            animationSpec = tween(170, easing = FastOutSlowInEasing)
+                        ) { it / 3 } + fadeIn(tween(150)))
+                            .togetherWith(fadeOut(tween(120)))
                     } else if (initialState == BrowserOverlay.Menu && targetState == BrowserOverlay.None) {
-                        fadeIn(tween(170))
+                        fadeIn(tween(130))
                             .togetherWith(
-                                slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it / 3 } +
-                                    scaleOut(targetScale = 0.95f, animationSpec = tween(180)) +
-                                    fadeOut(tween(170))
+                                slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { it / 3 } +
+                                    fadeOut(tween(130))
                             )
                     } else {
-                        (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                            scaleIn(initialScale = 0.94f, animationSpec = tween(240, easing = FastOutSlowInEasing)))
+                        (fadeIn(tween(160, easing = FastOutSlowInEasing)) +
+                            scaleIn(initialScale = 0.96f, animationSpec = tween(160, easing = FastOutSlowInEasing)))
                             .togetherWith(
-                                fadeOut(tween(170)) + scaleOut(targetScale = 0.97f, animationSpec = tween(170))
+                                fadeOut(tween(130)) + scaleOut(targetScale = 0.98f, animationSpec = tween(130))
                             )
                     }
                 },
@@ -780,6 +772,14 @@ fun NovaBrowserApp(
                             onSuppressNextBackgroundLock = onSuppressNextBackgroundLock,
                             isCheckingForUpdates = isCheckingForUpdates,
                             onCheckForUpdates = { viewModel.checkForAppUpdates(silent = false) },
+                            onSetBackgroundAudioMode = viewModel::setBackgroundAudioMode,
+                            onResetBackgroundAudioSites = viewModel::resetBackgroundAudioSiteDecisions,
+                            onToggleBuiltInExtension = viewModel::toggleBuiltInExtension,
+                            onInstallUserExtensionFromCode = viewModel::installUserExtensionFromCode,
+                            onInstallUserExtensionFromUrl = viewModel::installUserExtensionFromUrl,
+                            onSaveCustomUserExtension = viewModel::saveCustomUserExtension,
+                            onToggleUserExtension = viewModel::toggleUserExtension,
+                            onDeleteUserExtension = viewModel::deleteUserExtension,
                             onShowMessage = viewModel::emitMessage,
                             onBack = viewModel::closeOverlay
                         )
@@ -1052,6 +1052,27 @@ fun NovaBrowserApp(
                     if (isDownloadCardShown) 186.dp else 88.dp
                 isDownloadCardShown -> 122.dp
                 else -> 22.dp
+            }
+            if (activeOverlay == BrowserOverlay.None && !isIncognitoVaultLocked) {
+                pendingBackgroundAudioHost?.let { host ->
+                    BackgroundAudioAskBar(
+                        host = host,
+                        onAllowSite = { viewModel.allowBackgroundAudioForHost(host) },
+                        onAlwaysAllSites = {
+                            viewModel.setBackgroundAudioMode(com.example.data.preferences.BackgroundAudioMode.ALWAYS)
+                        },
+                        onDeny = { viewModel.denyBackgroundAudioForHost(host) },
+                        onDismiss = { viewModel.dismissBackgroundAudioPrompt(host) },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                bottom = if (isFullscreen || !settings.showBottomBar) 16.dp else 88.dp
+                            )
+                    )
+                }
             }
             LiquidGlassFloatingToast(
                 message = activeToastMessage,

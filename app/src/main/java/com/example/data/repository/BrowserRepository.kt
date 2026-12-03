@@ -10,6 +10,7 @@ import com.example.data.local.ReviewEntity
 import com.example.data.local.ShortcutEntity
 import com.example.data.local.SiteNotificationRuleEntity
 import com.example.data.local.UserAccountEntity
+import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.BrowserPreferences
 import com.example.data.preferences.BrowserSettings
 import com.example.data.preferences.SearchEngine
@@ -421,4 +422,10 @@ class BrowserRepository(
         preferences.setDownloadFolder(folderName, treeUri)
     suspend fun setAdsDisabledForever(disabled: Boolean) =
         preferences.setAdsDisabledForever(disabled)
+    suspend fun setBackgroundAudioMode(mode: BackgroundAudioMode) =
+        preferences.setBackgroundAudioMode(mode)
+    suspend fun setEnabledBuiltInExtensionsRaw(raw: String) =
+        preferences.setEnabledBuiltInExtensionsRaw(raw)
+    suspend fun setUserExtensionsJson(json: String) =
+        preferences.setUserExtensionsJson(json)
 }

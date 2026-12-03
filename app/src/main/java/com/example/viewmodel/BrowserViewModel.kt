@@ -17,6 +17,7 @@ import com.example.data.local.ReviewEntity
 import com.example.data.local.ShortcutEntity
 import com.example.data.local.SiteNotificationRuleEntity
 import com.example.data.local.UserAccountEntity
+import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.BrowserPreferences
 import com.example.data.preferences.BrowserSettings
 import com.example.data.preferences.SearchEngine
@@ -28,8 +29,11 @@ import com.example.engine.AdBlockEngine
 import com.example.engine.AdBlockStats
 import com.example.engine.AppUpdateInfo
 import com.example.engine.BiometricHelper
+import com.example.engine.BuiltInExtension
 import com.example.engine.ChromiumEngineInfo
 import com.example.engine.GitHubUpdateChecker
+import com.example.engine.NovaExtensionEngine
+import com.example.engine.NovaUserExtension
 import com.example.engine.PageSecurityState
 import com.example.engine.SecurityUtils
 import com.example.engine.SiteCertificateSummary
@@ -37,6 +41,7 @@ import com.example.engine.TabWebEventCallbacks
 import com.example.engine.TabWebViewManager
 import com.example.engine.UrlResolver
 import com.example.engine.WebAppInstaller
+import com.example.media.NovaBackgroundAudioService
 import com.example.notifications.NovaNotificationHelper
 import com.example.notifications.NovaNotificationSound
 import com.example.ui.components.NovaHomeAdConfig
@@ -304,11 +309,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _pendingSignatureConflict = MutableStateFlow<DownloadEntity?>(null)
     val pendingSignatureConflict: StateFlow<DownloadEntity?> = _pendingSignatureConflict.asStateFlow()
 
+    private val _pendingBackgroundAudioHost = MutableStateFlow<String?>(null)
+    val pendingBackgroundAudioHost: StateFlow<String?> = _pendingBackgroundAudioHost.asStateFlow()
+
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
     private var lastNavigationSignature: String = ""
     private var lastNavigationTimeMs: Long = 0L
+    private var lastPopupToastMs: Long = 0L
+    private val allowedAudioHostsSession = mutableSetOf<String>()
+    private val deniedAudioHostsSession = mutableSetOf<String>()
+    private val dismissedAudioPromptHosts = mutableSetOf<String>()
     private val bypassedSslHosts = ConcurrentHashMap<String, MutableSet<String>>()
     private var failedPinAttempts: Int = 0
     private var pinLockoutUntilMs: Long = 0L
@@ -361,6 +373,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            adBlockEngine.loadBundledFilters(application)
+        }
+        NovaBackgroundAudioService.onPauseRequested = {
+            webViewManager.pauseAllMediaPlayback()
+        }
+        NovaBackgroundAudioService.onStopRequested = {
+            webViewManager.pauseAllMediaPlayback()
+        }
         viewModelScope.launch {
             repository.ensureDefaultShortcuts()
             repository.ensureDefaultReviews()
@@ -632,6 +653,25 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                             }
                         }
                     }
+                },
+                onPopupBlocked = { blockedHost ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastPopupToastMs > 1500L) {
+                        lastPopupToastMs = now
+                        emitMessage("Blocked popup ($blockedHost)")
+                    }
+                },
+                onMediaPlaybackChanged = { _, host, _, playing ->
+                    if (playing &&
+                        settings.value.backgroundAudioMode == BackgroundAudioMode.ASK &&
+                        !allowedAudioHostsSession.contains(host) &&
+                        !deniedAudioHostsSession.contains(host) &&
+                        !dismissedAudioPromptHosts.contains(host)
+                    ) {
+                        _pendingBackgroundAudioHost.value = host
+                    } else if (!playing && _pendingBackgroundAudioHost.value == host) {
+                        _pendingBackgroundAudioHost.value = null
+                    }
                 }
             )
         )
@@ -661,11 +701,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onAppBackgrounded() {
+        val playing = webViewManager.getActiveAllowedPlayingMedia()
+        if (playing != null && settings.value.backgroundAudioMode != BackgroundAudioMode.NEVER) {
+            NovaBackgroundAudioService.start(
+                context = getApplication(),
+                title = playing.second,
+                host = playing.first
+            )
+        }
         // Always lock Private Vault whenever Nova moves to the background so re-entering Private requires auth
         lockIncognitoVault(lockOverlayIfActive = true)
     }
 
     fun onAppForegrounded() {
+        NovaBackgroundAudioService.stop(getApplication())
         if (_isIncognitoVaultLocked.value && activeTab.value.isIncognito) {
             triggerVaultUnlockPrompt()
         }
@@ -969,6 +1018,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         _tabVisitHistory.update { (it.filterNot { id -> id == previousId } + previousId).takeLast(12) }
         setTabsAndActive(newTabs = _tabs.value + newTab, newActiveId = newTab.id)
+        webViewManager.onActiveTabChanged(newTab.id)
         if (!isIncognito) {
             lockIncognitoVault(lockOverlayIfActive = false)
         } else {
@@ -993,6 +1043,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             _tabVisitHistory.update { (it.filterNot { id -> id == previousId } + previousId).takeLast(12) }
         }
         setTabsAndActive(newActiveId = tabId)
+        webViewManager.onActiveTabChanged(tabId)
         if (!target.isIncognito) {
             lockIncognitoVault(lockOverlayIfActive = false)
         } else {
@@ -1048,6 +1099,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val pool = updatedTabs ?: _tabs.value
         val target = pool.firstOrNull { it.id == targetId } ?: return
         setTabsAndActive(newTabs = updatedTabs, newActiveId = targetId)
+        webViewManager.onActiveTabChanged(targetId)
         if (target.isIncognito && !_incognitoUnlocked.value) {
             _isIncognitoVaultLocked.value = true
             requireIncognitoAuth(IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS, pendingTabId = targetId)
@@ -1233,7 +1285,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun pauseDownload(id: Long) = downloadManager.pauseDownload(id)
     fun resumeDownload(id: Long) = downloadManager.resumeDownload(id)
     fun retryDownload(id: Long) = downloadManager.retryDownload(id)
-    fun deleteDownload(id: Long) = downloadManager.deleteDownload(id)
+    fun deleteDownload(id: Long) {
+        downloadManager.deleteDownload(id) { deletedName ->
+            emitMessage("Deleted $deletedName from device")
+        }
+    }
 
     fun openDownloadedFile(item: DownloadEntity) {
         when (val outcome = downloadManager.openDownloadedFile(item)) {
@@ -1831,8 +1887,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 @Suppress("DEPRECATION")
                 ctx.packageManager.getPackageInfo(ctx.packageName, 0)
             }
-            info.versionName ?: "1.0.9"
-        }.getOrDefault("1.0.9")
+            info.versionName ?: "1.0.11"
+        }.getOrDefault("1.0.11")
     }
 
     fun checkForAppUpdates(silent: Boolean = false) {
@@ -1871,7 +1927,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val alreadyCompleted = downloads.value.firstOrNull {
             it.url == info.apkDownloadUrl &&
                 it.downloadStatus == DownloadStatus.COMPLETED &&
-                File(it.filePath).exists()
+                File(it.filePath).let { f -> f.exists() && f.length() > 500_000L }
         }
         if (alreadyCompleted != null) {
             _activeUpdateDownloadUrl.value = null
@@ -1879,6 +1935,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             _availableAppUpdate.value = null
             openDownloadedFile(alreadyCompleted)
             return
+        }
+        downloads.value.filter {
+            it.url == info.apkDownloadUrl &&
+                (it.downloadStatus == DownloadStatus.FAILED ||
+                    it.downloadStatus == DownloadStatus.CANCELLED ||
+                    (it.downloadStatus == DownloadStatus.COMPLETED && File(it.filePath).length() <= 500_000L))
+        }.forEach { stale ->
+            downloadManager.deleteDownload(stale.id)
         }
         val alreadyActive = downloads.value.firstOrNull {
             it.url == info.apkDownloadUrl &&
@@ -1907,7 +1971,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val trimmed = url.trim()
         if (trimmed.isEmpty()) {
             repository.updateCustomHomepage("")
-            emitMessage("Homepage reset to NOVA Liquid Glass")
+            emitMessage("Homepage reset to NOVA Pro Home")
             return@launch
         }
         val resolved = UrlResolver.resolveInput(trimmed, settings.value.searchEngine, settings.value.httpsOnlyMode)
@@ -1941,6 +2005,138 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setIncognitoBiometricEnabled(enabled: Boolean) = viewModelScope.launch { repository.setIncognitoBiometricEnabled(enabled) }
     fun setVpnDnsServer(dns: String) = viewModelScope.launch { repository.setVpnDnsServer(dns) }
     fun setVpnGatewayAddress(address: String) = viewModelScope.launch { repository.setVpnGatewayAddress(address) }
+
+    fun setBackgroundAudioMode(mode: BackgroundAudioMode) = viewModelScope.launch {
+        repository.setBackgroundAudioMode(mode)
+        _pendingBackgroundAudioHost.value = null
+        if (mode == BackgroundAudioMode.NEVER) {
+            webViewManager.pauseAllMediaPlayback()
+            NovaBackgroundAudioService.stop(getApplication())
+            emitMessage("Background audio turned off")
+        } else if (mode == BackgroundAudioMode.ALWAYS) {
+            emitMessage("Background audio set to Always On")
+        } else {
+            emitMessage("Background audio set to Ask per site")
+        }
+    }
+
+    fun allowBackgroundAudioForHost(host: String) {
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.isNotBlank()) {
+            deniedAudioHostsSession.remove(clean)
+            allowedAudioHostsSession.add(clean)
+            dismissedAudioPromptHosts.add(clean)
+            webViewManager.updateBackgroundAudioHosts(allowedAudioHostsSession, deniedAudioHostsSession)
+            emitMessage("Background sound active for $clean")
+        }
+        _pendingBackgroundAudioHost.value = null
+    }
+
+    fun denyBackgroundAudioForHost(host: String) {
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.isNotBlank()) {
+            allowedAudioHostsSession.remove(clean)
+            deniedAudioHostsSession.add(clean)
+            dismissedAudioPromptHosts.add(clean)
+            webViewManager.updateBackgroundAudioHosts(allowedAudioHostsSession, deniedAudioHostsSession)
+        }
+        _pendingBackgroundAudioHost.value = null
+    }
+
+    fun dismissBackgroundAudioPrompt(host: String) {
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.isNotBlank()) dismissedAudioPromptHosts.add(clean)
+        _pendingBackgroundAudioHost.value = null
+    }
+
+    fun resetBackgroundAudioSiteDecisions() {
+        allowedAudioHostsSession.clear()
+        deniedAudioHostsSession.clear()
+        dismissedAudioPromptHosts.clear()
+        _pendingBackgroundAudioHost.value = null
+        webViewManager.updateBackgroundAudioHosts(emptySet(), emptySet())
+        emitMessage("Per-site background audio decisions reset")
+    }
+
+    fun toggleBuiltInExtension(extension: BuiltInExtension, enabled: Boolean) = viewModelScope.launch {
+        val current = settings.value.enabledBuiltInExtensions.toMutableSet()
+        if (enabled) current.add(extension) else current.remove(extension)
+        repository.setEnabledBuiltInExtensionsRaw(NovaExtensionEngine.encodeEnabledBuiltIns(current))
+        emitMessage(
+            if (enabled) "Extension '${extension.title}' enabled"
+            else "Extension '${extension.title}' paused"
+        )
+    }
+
+    fun installUserExtensionFromCode(rawCode: String, fallbackName: String = "Custom Extension") =
+        viewModelScope.launch {
+            if (rawCode.isBlank()) {
+                emitMessage("Extension script cannot be empty")
+                return@launch
+            }
+            val parsed = NovaExtensionEngine.parseUserScript(rawCode, fallbackName)
+            val current = settings.value.userExtensions.filterNot { it.name.equals(parsed.name, ignoreCase = true) }
+            val updated = current + parsed
+            repository.setUserExtensionsJson(NovaExtensionEngine.encodeUserExtensions(updated))
+            emitMessage("Extension '${parsed.name}' installed & active")
+        }
+
+    fun installUserExtensionFromUrl(url: String) = viewModelScope.launch(Dispatchers.IO) {
+        val result = NovaExtensionEngine.fetchUserScriptFromUrl(url)
+        result.onSuccess { parsed ->
+            val current = settings.value.userExtensions.filterNot { it.name.equals(parsed.name, ignoreCase = true) }
+            val updated = current + parsed
+            repository.setUserExtensionsJson(NovaExtensionEngine.encodeUserExtensions(updated))
+            emitMessage("Extension '${parsed.name}' installed from URL")
+        }.onFailure { err ->
+            emitMessage(err.message ?: "Could not install extension from URL")
+        }
+    }
+
+    fun saveCustomUserExtension(
+        name: String,
+        matchPattern: String,
+        jsCode: String,
+        cssCode: String,
+        runAtStart: Boolean
+    ) = viewModelScope.launch {
+        val cleanName = name.trim().ifBlank { "Custom Script" }
+        if (jsCode.isBlank() && cssCode.isBlank()) {
+            emitMessage("Enter JavaScript or CSS code for the extension")
+            return@launch
+        }
+        val patterns = matchPattern.split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { listOf("*://*/*") }
+        val ext = NovaUserExtension(
+            name = cleanName,
+            version = "1.0",
+            description = "User script (${patterns.joinToString(", ")})",
+            matchPatterns = patterns,
+            script = jsCode.trim(),
+            css = cssCode.trim(),
+            runAtDocumentStart = runAtStart,
+            enabled = true
+        )
+        val updated = settings.value.userExtensions.filterNot { it.name.equals(cleanName, ignoreCase = true) } + ext
+        repository.setUserExtensionsJson(NovaExtensionEngine.encodeUserExtensions(updated))
+        emitMessage("Extension '${ext.name}' saved & active")
+    }
+
+    fun toggleUserExtension(id: String, enabled: Boolean) = viewModelScope.launch {
+        val updated = settings.value.userExtensions.map {
+            if (it.id == id) it.copy(enabled = enabled) else it
+        }
+        repository.setUserExtensionsJson(NovaExtensionEngine.encodeUserExtensions(updated))
+    }
+
+    fun deleteUserExtension(id: String) = viewModelScope.launch {
+        val removed = settings.value.userExtensions.firstOrNull { it.id == id }
+        val updated = settings.value.userExtensions.filterNot { it.id == id }
+        repository.setUserExtensionsJson(NovaExtensionEngine.encodeUserExtensions(updated))
+        if (removed != null) emitMessage("Removed extension '${removed.name}'")
+    }
 
     private fun updateTab(tabId: String, transform: (BrowserTab) -> BrowserTab) {
         synchronized(tabStateLock) {
@@ -2129,6 +2325,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onCleared() {
+        NovaBackgroundAudioService.onPauseRequested = null
+        NovaBackgroundAudioService.onStopRequested = null
+        NovaBackgroundAudioService.stop(getApplication())
         onionVpnManager.shutdown()
         webViewManager.destroyAll()
         super.onCleared()

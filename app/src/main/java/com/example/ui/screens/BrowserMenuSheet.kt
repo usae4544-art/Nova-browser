@@ -202,7 +202,6 @@ fun BrowserMenuOverlay(
         )
     }
     val settleProgress = enterAnim.value.coerceIn(0f, 1f)
-    val sheetRevealBlur = ((1f - settleProgress) * 6f).dp
     val dragProgress = (dragOffsetY.value / sheetHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
     val contentScale = (0.96f + 0.04f * settleProgress) * (1f - dragProgress * 0.03f)
     val entrySlidePx = (1f - settleProgress) * with(density) { 48.dp.toPx() }
@@ -246,13 +245,6 @@ fun BrowserMenuOverlay(
                     scaleY = contentScale
                     alpha = (1f - dragProgress * 0.28f).coerceIn(0.45f, 1f)
                 }
-                .then(
-                    if (sheetRevealBlur > 0.4.dp) {
-                        Modifier.blur(radius = sheetRevealBlur, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-                    } else {
-                        Modifier
-                    }
-                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

@@ -31,11 +31,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
@@ -71,8 +77,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.local.SiteNotificationRuleEntity
+import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.BrowserSettings
 import com.example.data.preferences.SearchEngine
+import com.example.engine.BuiltInExtension
 import com.example.engine.ChromiumEngineInfo
 import com.example.notifications.NovaNotificationSound
 import com.example.ui.components.BrowserBarLayoutPreview
@@ -125,6 +133,14 @@ fun SettingsScreen(
     onSuppressNextBackgroundLock: () -> Unit = {},
     isCheckingForUpdates: Boolean = false,
     onCheckForUpdates: () -> Unit = {},
+    onSetBackgroundAudioMode: (BackgroundAudioMode) -> Unit = {},
+    onResetBackgroundAudioSites: () -> Unit = {},
+    onToggleBuiltInExtension: (BuiltInExtension, Boolean) -> Unit = { _, _ -> },
+    onInstallUserExtensionFromCode: (rawCode: String, fallbackName: String) -> Unit = { _, _ -> },
+    onInstallUserExtensionFromUrl: (String) -> Unit = {},
+    onSaveCustomUserExtension: (name: String, matchPattern: String, jsCode: String, cssCode: String, runAtStart: Boolean) -> Unit = { _, _, _, _, _ -> },
+    onToggleUserExtension: (String, Boolean) -> Unit = { _, _ -> },
+    onDeleteUserExtension: (String) -> Unit = {},
     onShowMessage: (String) -> Unit,
     onBack: () -> Unit
 ) {
@@ -132,6 +148,8 @@ fun SettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var homepageInput by remember(settings.customHomepageUrl) { mutableStateOf(settings.customHomepageUrl) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
+    var showExtensionUrlDialog by remember { mutableStateOf(false) }
+    var showCustomExtensionDialog by remember { mutableStateOf(false) }
     var canInstallUnknownApps by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -163,6 +181,28 @@ fun SettingsScreen(
         onShowMessage("Default browser settings updated")
     }
 
+    val userScriptFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            }.onSuccess { code ->
+                if (code.isBlank()) {
+                    onShowMessage("Selected extension file is empty")
+                } else {
+                    val fileName = uri.lastPathSegment?.substringAfterLast('/')
+                        ?.removeSuffix(".user.js")
+                        ?.removeSuffix(".js")
+                        ?.ifBlank { "Imported Script" } ?: "Imported Script"
+                    onInstallUserExtensionFromCode(code, fileName)
+                }
+            }.onFailure {
+                onShowMessage("Could not read selected .user.js file")
+            }
+        }
+    }
+
     GlassOverlayScaffold(
         title = "Settings",
         isIncognito = isIncognito,
@@ -177,7 +217,7 @@ fun SettingsScreen(
             item {
                 SettingsSectionCard(title = "Appearance", icon = Icons.Rounded.Palette) {
                     Text(
-                        text = "Liquid Glass Theme",
+                        text = "Appearance Theme",
                         style = MaterialTheme.typography.labelLarge
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -206,14 +246,14 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     SettingsToggleRow(
                         title = "Top Floating Address Bar",
-                        subtitle = "Show or hide the top Liquid Glass search and URL bar independently",
+                        subtitle = "Show or hide the top search and URL bar independently",
                         checked = settings.showTopBar,
                         onCheckedChange = onSetShowTopBar,
                         switchTestTag = "settings_show_top_bar_switch"
                     )
                     SettingsToggleRow(
                         title = "Bottom Floating Dock",
-                        subtitle = "Show or hide the bottom iPhone Liquid Glass bar independently (corner menu stays accessible)",
+                        subtitle = "Show or hide the bottom navigation dock independently (corner menu stays accessible)",
                         checked = settings.showBottomBar,
                         onCheckedChange = onSetShowBottomBar,
                         switchTestTag = "settings_show_bottom_bar_switch"
@@ -266,7 +306,160 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Search Engine
+            // 2. Background Audio (YouTube & All Websites)
+            item {
+                SettingsSectionCard(title = "Background Sound (YouTube & Sites)", icon = Icons.Rounded.Headphones) {
+                    Text(
+                        text = "Keep audio playing when switching tabs or minimizing app",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        BackgroundAudioMode.entries.forEach { mode ->
+                            GlassPillChip(
+                                label = mode.label,
+                                active = settings.backgroundAudioMode == mode,
+                                onClick = { onSetBackgroundAudioMode(mode) },
+                                testTagName = "bg_audio_${mode.name.lowercase()}"
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = when (settings.backgroundAudioMode) {
+                            BackgroundAudioMode.ASK -> "Ask mode: prompts once when a site plays sound so you control background playback."
+                            BackgroundAudioMode.ALWAYS -> "Always mode: YouTube, music & video sites stay playing in the background and with screen off."
+                            BackgroundAudioMode.NEVER -> "Off: audio pauses whenever you leave the tab or minimize Nova."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LocalNovaGlassColors.current.accentStart
+                    )
+                    if (settings.backgroundAudioMode == BackgroundAudioMode.ASK) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = onResetBackgroundAudioSites,
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Text("Reset Site Audio Choices")
+                        }
+                    }
+                }
+            }
+
+            // 3. Extensions & Userscripts (.user.js)
+            item {
+                val enabledBuiltIns = settings.enabledBuiltInExtensions
+                val userExtensions = settings.userExtensions
+                SettingsSectionCard(title = "Extensions & Userscripts", icon = Icons.Rounded.Extension) {
+                    Text(
+                        text = "Built-in Browser Extensions",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    BuiltInExtension.entries.forEach { ext ->
+                        SettingsToggleRow(
+                            title = ext.title,
+                            subtitle = ext.subtitle,
+                            checked = ext in enabledBuiltIns,
+                            onCheckedChange = { checked -> onToggleBuiltInExtension(ext, checked) }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Custom Userscripts (.user.js) & JS/CSS Add-ons",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                onSuppressNextBackgroundLock()
+                                userScriptFileLauncher.launch(arrayOf("*/*"))
+                            },
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Import .user.js")
+                        }
+                        OutlinedButton(
+                            onClick = { showExtensionUrlDialog = true },
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("From URL")
+                        }
+                        Button(
+                            onClick = { showCustomExtensionDialog = true },
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("New Script")
+                        }
+                    }
+
+                    if (userExtensions.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        userExtensions.forEach { ext ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Code,
+                                    contentDescription = null,
+                                    tint = LocalNovaGlassColors.current.accentStart,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${ext.name} (v${ext.version})",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = ext.matchPatterns.joinToString(", "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = ext.enabled,
+                                    onCheckedChange = { enabled -> onToggleUserExtension(ext.id, enabled) }
+                                )
+                                GlassIconButton(
+                                    icon = Icons.Rounded.Delete,
+                                    contentDescription = "Delete extension",
+                                    onClick = { onDeleteUserExtension(ext.id) },
+                                    iconSize = 18.dp
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "No custom extensions installed yet. Import a Tampermonkey/GreasyFork .user.js script or create your own.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // 4. Search Engine
             item {
                 SettingsSectionCard(title = "Search Engine", icon = Icons.Rounded.Search) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -561,8 +754,8 @@ fun SettingsScreen(
                                 @Suppress("DEPRECATION")
                                 context.packageManager.getPackageInfo(context.packageName, 0)
                             }
-                            pkg.versionName ?: "1.0.9"
-                        }.getOrDefault("1.0.9")
+                            pkg.versionName ?: "1.0.11"
+                        }.getOrDefault("1.0.11")
                     }
                     Text(
                         text = "Nova Browser v$installedVersion",
@@ -655,6 +848,110 @@ fun SettingsScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Enable Lock")
+                }
+            }
+        }
+    }
+
+    if (showExtensionUrlDialog) {
+        var scriptUrl by remember { mutableStateOf("") }
+        LiquidGlassModalDialog(onDismissRequest = { showExtensionUrlDialog = false }) {
+            Text("Install Userscript from URL", style = MaterialTheme.typography.titleLarge)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Paste a direct .user.js or JavaScript extension link (e.g. GitHub Raw or GreasyFork).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = scriptUrl,
+                onValueChange = { scriptUrl = it },
+                label = { Text("https://.../script.user.js") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = { showExtensionUrlDialog = false }, modifier = Modifier.weight(1f)) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = {
+                        onInstallUserExtensionFromUrl(scriptUrl.trim())
+                        showExtensionUrlDialog = false
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Install")
+                }
+            }
+        }
+    }
+
+    if (showCustomExtensionDialog) {
+        var extName by remember { mutableStateOf("") }
+        var extMatch by remember { mutableStateOf("*://*/*") }
+        var extJs by remember { mutableStateOf("") }
+        var extCss by remember { mutableStateOf("") }
+        var runAtStart by remember { mutableStateOf(false) }
+
+        LiquidGlassModalDialog(onDismissRequest = { showCustomExtensionDialog = false }) {
+            Text("Create Custom Extension", style = MaterialTheme.typography.titleLarge)
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedTextField(
+                value = extName,
+                onValueChange = { extName = it },
+                label = { Text("Extension Name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = extMatch,
+                onValueChange = { extMatch = it },
+                label = { Text("Match URLs (e.g. *://*/* or https://*.youtube.com/*)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = extJs,
+                onValueChange = { extJs = it },
+                label = { Text("JavaScript (supports ==UserScript== & GM_*)") },
+                minLines = 3,
+                maxLines = 6,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = extCss,
+                onValueChange = { extCss = it },
+                label = { Text("Optional CSS Rules") },
+                minLines = 2,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            SettingsToggleRow(
+                title = "Run at document-start",
+                subtitle = "Inject before page DOM finishes loading",
+                checked = runAtStart,
+                onCheckedChange = { runAtStart = it }
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = { showCustomExtensionDialog = false }, modifier = Modifier.weight(1f)) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = {
+                        onSaveCustomUserExtension(extName, extMatch, extJs, extCss, runAtStart)
+                        showCustomExtensionDialog = false
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Save")
                 }
             }
         }

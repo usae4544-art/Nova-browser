@@ -8,10 +8,13 @@ import com.example.data.local.AdBlockRuleEntity
 import com.example.data.local.NovaDatabase
 import com.example.data.local.ReviewEntity
 import com.example.data.local.UserAccountEntity
+import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.SearchEngine
 import com.example.downloads.NovaDownloadManager
 import com.example.engine.AdBlockEngine
+import com.example.engine.BuiltInExtension
 import com.example.engine.GitHubUpdateChecker
+import com.example.engine.NovaExtensionEngine
 import com.example.engine.PageSecurityState
 import com.example.engine.SecurityUtils
 import com.example.engine.TabWebViewManager
@@ -640,5 +643,92 @@ class NovaBrowserUnitTest {
         }
         assertNull(OnionVpnStateHolder.activeHttpProxy())
         assertFalse(OnionVpnStateHolder.shouldGuardWebRtc())
+    }
+
+    @Test
+    fun `brave-grade adblock engine applies third-party, host-path, exception, and safe-root rules without breaking sites`() {
+        assertTrue(AdBlockEngine.isSameSite("cdn.example.co.in", "www.example.co.in"))
+        assertFalse(AdBlockEngine.isSameSite("ads.tracker.com", "news.example.com"))
+
+        val engine = AdBlockEngine()
+        val parsedAds = AdBlockEngine.readDomainSet("ads.example.net\npopunder.test\n".byteInputStream())
+        val parsedTrackers = AdBlockEngine.readDomainSet("metrics.tracker.org\n".byteInputStream())
+        val parsedThirdParty = AdBlockEngine.readDomainSet("tp-pixel.example.org\n".byteInputStream())
+        val parsedExceptions = AdBlockEngine.readDomainSet("safe-login.example.net\n".byteInputStream())
+        val parsedHostPaths = AdBlockEngine.readHostPathMap(
+            "youtube.com/pagead/\nconnect.facebook.net/en_us/fbevents.js\n".byteInputStream()
+        )
+        engine.applyBundledFilterSets(
+            adDomains = parsedAds,
+            trackerDomains = parsedTrackers,
+            thirdPartyDomains = parsedThirdParty,
+            exceptionDomains = parsedExceptions,
+            hostPathMap = parsedHostPaths
+        )
+
+        // Blocks bundled ad/tracker domains & regional adservice.google.*
+        assertNotNull(engine.checkShouldBlock("https://sub.ads.example.net/banner.js", "https://news.site/"))
+        assertNotNull(engine.checkShouldBlock("https://adservice.google.co.in/adsid/integrator.js", "https://news.site/"))
+        assertNotNull(engine.checkShouldBlock("https://metrics.tracker.org/collect", "https://news.site/"))
+
+        // Blocks YouTube ad paths & Facebook tracking pixel, while keeping YouTube videos & FB SDK intact
+        assertNotNull(engine.checkShouldBlock("https://www.youtube.com/pagead/viewthroughconversion", "https://www.youtube.com/watch?v=123"))
+        assertNotNull(engine.checkShouldBlock("https://www.youtube.com/youtubei/v1/player/ad_break?key=abc", "https://www.youtube.com/watch?v=123"))
+        assertNotNull(engine.checkShouldBlock("https://www.youtube.com/get_midroll_info?ei=xyz", "https://www.youtube.com/watch?v=123"))
+        assertNotNull(engine.checkShouldBlock("https://www.youtube.com/api/stats/ads?ns=yt", "https://www.youtube.com/watch?v=123"))
+        assertNull(engine.checkShouldBlock("https://www.youtube.com/watch?v=123", "https://www.youtube.com/"))
+        assertNull(engine.checkShouldBlock("https://rr1---sn-abcd.googlevideo.com/videoplayback", "https://www.youtube.com/"))
+        assertNotNull(engine.checkShouldBlock("https://connect.facebook.net/en_us/fbevents.js", "https://shop.example.com/"))
+        assertNull(engine.checkShouldBlock("https://connect.facebook.net/en_US/sdk.js", "https://shop.example.com/"))
+
+        // Third-party rules block cross-site only and allow same-site
+        assertNotNull(engine.checkShouldBlock("https://tp-pixel.example.org/px.gif", "https://other-news.com/"))
+        assertNull(engine.checkShouldBlock("https://tp-pixel.example.org/px.gif", "https://www.example.org/"))
+
+        // Exceptions stay allowed
+        assertNull(engine.checkShouldBlock("https://safe-login.example.net/auth.js", "https://shop.example.com/"))
+
+        // Shared NetShield helper recognizes bundled domains & honors exceptions
+        assertTrue(AdBlockEngine.isBuiltInAdOrTrackerHost("sub.ads.example.net"))
+        assertFalse(AdBlockEngine.isBuiltInAdOrTrackerHost("safe-login.example.net"))
+    }
+
+    @Test
+    fun `extension engine parses userscripts, matches URLs, cleans tracking params, and serializes safely`() {
+        val sampleUserJs = """
+            // ==UserScript==
+            // @name         Focus YT Cleaner
+            // @version      2.1
+            // @description  Cleans page clutter cleanly
+            // @match        https://*.youtube.com/*
+            // @run-at       document-start
+            // ==/UserScript==
+            console.log("active");
+        """.trimIndent()
+
+        val parsed = NovaExtensionEngine.parseUserScript(sampleUserJs, fallbackName = "Fallback")
+        assertEquals("Focus YT Cleaner", parsed.name)
+        assertEquals("2.1", parsed.version)
+        assertTrue(parsed.runAtDocumentStart)
+        assertTrue(NovaExtensionEngine.matchesUrl(parsed, "https://m.youtube.com/watch?v=abc"))
+        assertFalse(NovaExtensionEngine.matchesUrl(parsed, "https://example.org/watch"))
+
+        // Round-trip JSON encoding/decoding in pure Kotlin
+        val encoded = NovaExtensionEngine.encodeUserExtensions(listOf(parsed))
+        val decoded = NovaExtensionEngine.decodeUserExtensions(encoded)
+        assertEquals(1, decoded.size)
+        assertEquals(parsed.name, decoded[0].name)
+        assertEquals(parsed.matchPatterns, decoded[0].matchPatterns)
+
+        // Built-in extension bitset & BackgroundAudioMode enums
+        val defaultBuiltIns = NovaExtensionEngine.decodeEnabledBuiltIns(NovaExtensionEngine.defaultBuiltInIdsJoined())
+        assertTrue(BuiltInExtension.YOUTUBE_PRO_ENHANCER in defaultBuiltIns)
+        assertTrue(BuiltInExtension.COOKIE_BANNER_DISMISS in defaultBuiltIns)
+        assertEquals(3, BackgroundAudioMode.entries.size)
+
+        // Tracking query param cleaner strips utm/fbclid while preserving video id & fragment
+        val dirtyUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&utm_source=share&fbclid=12345#t=10s"
+        val cleanUrl = NovaExtensionEngine.stripTrackingQueryParams(dirtyUrl)
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ#t=10s", cleanUrl)
     }
 }

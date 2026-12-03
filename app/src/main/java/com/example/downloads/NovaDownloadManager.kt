@@ -195,15 +195,61 @@ class NovaDownloadManager(
         }
     }
 
-    fun deleteDownload(downloadId: Long) {
+    fun deleteDownload(downloadId: Long, onDeleted: (String) -> Unit = {}) {
         pausedIds.remove(downloadId)
         activeJobs.remove(downloadId)?.cancel()
         scope.launch {
             val existing = repository.getDownload(downloadId)
             if (existing != null) {
-                runCatching { File(existing.filePath).delete() }
+                val localFile = File(existing.filePath)
+                val targetName = localFile.name.ifBlank { existing.fileName }
+                runCatching { localFile.delete() }
+                deleteMirroredPublicCopy(targetName)
+                onDeleted(existing.fileName)
             }
             repository.deleteDownload(downloadId)
+        }
+    }
+
+    private fun deleteMirroredPublicCopy(fileName: String) {
+        if (fileName.isBlank()) return
+        val resolver = context.contentResolver
+        val treeUriStr = currentTreeUriString
+        if (treeUriStr.isNotBlank()) {
+            runCatching {
+                val treeUri = Uri.parse(treeUriStr)
+                val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+                resolver.query(
+                    childrenUri,
+                    arrayOf(
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                    ),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val docId = cursor.getString(0)
+                        val name = cursor.getString(1)
+                        if (name == fileName) {
+                            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                            DocumentsContract.deleteDocument(resolver, docUri)
+                        }
+                    }
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                val folderPattern = "%${sanitizeFolderName(currentFolderName)}%"
+                resolver.delete(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    "${MediaStore.Downloads.DISPLAY_NAME} = ? AND ${MediaStore.Downloads.RELATIVE_PATH} LIKE ?",
+                    arrayOf(fileName, folderPattern)
+                )
+            }
         }
     }
 
@@ -745,6 +791,35 @@ class NovaDownloadManager(
         fun doCertSetsMatch(installedCertDigests: Set<String>, candidateCertDigests: Set<String>): Boolean {
             if (installedCertDigests.isEmpty() || candidateCertDigests.isEmpty()) return false
             return installedCertDigests.any { it in candidateCertDigests }
+        }
+
+        fun findInstalledApkPackage(context: Context, filePath: String): String? {
+            return runCatching {
+                val file = File(filePath)
+                if (!file.exists()) return null
+                val pm = context.packageManager
+                @Suppress("DEPRECATION")
+                val pkgName = pm.getPackageArchiveInfo(file.absolutePath, 0)?.packageName
+                    ?.takeIf { it.isNotBlank() } ?: return null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(pkgName, PackageManager.PackageInfoFlags.of(0L))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(pkgName, 0)
+                }
+                pkgName
+            }.getOrNull()
+        }
+
+        fun uninstallPackage(context: Context, packageName: String): Boolean {
+            if (packageName.isBlank()) return false
+            return runCatching {
+                val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
         }
 
         private val explicitMimeMap = mapOf(

@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.app.PictureInPictureParams
 import android.graphics.Bitmap
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -55,6 +57,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
@@ -251,49 +254,11 @@ fun BrowserMainScreen(
         }
     }
 
-    val overlayBlurDp by animateDpAsState(
-        targetValue = if (hasOverlayOpen) 20.dp else 0.dp,
-        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-        label = "overlay_content_blur"
-    )
     val overlayDepthScaleState = animateFloatAsState(
-        targetValue = if (hasOverlayOpen) 0.968f else 1f,
-        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        targetValue = if (hasOverlayOpen) 0.975f else 1f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
         label = "overlay_depth_scale"
     )
-    val overlayBlurModifier = if (overlayBlurDp > 0.5.dp) {
-        Modifier.blur(radius = overlayBlurDp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-    } else {
-        Modifier
-    }
-    val glassTheme = LocalNovaGlassColors.current
-    var webBackdropBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    DisposableEffect(hasOverlayOpen, hideWebContent, activeTab.id, activeTab.isHome, glassTheme.isDark) {
-        var active = true
-        if (hasOverlayOpen && !hideWebContent && !activeTab.isHome) {
-            val window = (view.context as? Activity)?.window
-            val fallback = if (glassTheme.isDark) {
-                android.graphics.Color.parseColor("#0A0E1B")
-            } else {
-                android.graphics.Color.WHITE
-            }
-            webViewManager.captureLowResBlurBitmap(
-                tabId = activeTab.id,
-                window = window,
-                fallbackColor = fallback
-            ) { bmp ->
-                if (active) {
-                    webBackdropBitmap = bmp
-                }
-            }
-        } else {
-            webBackdropBitmap = null
-        }
-        onDispose {
-            active = false
-            webBackdropBitmap = null
-        }
-    }
 
     var expandCompactScrolledBars by remember(activeTab.id, barsHiddenByScroll) { mutableStateOf(false) }
     val barsVisible = !isFullscreenMode &&
@@ -312,20 +277,42 @@ fun BrowserMainScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         if (activeTab.isHome || hasOverlayOpen || hideWebContent) {
             NovaWallpaperBackground(
-                isIncognito = activeTab.isIncognito,
-                backdropBlur = if (hasOverlayOpen) 20.dp else 0.dp
+                isIncognito = activeTab.isIncognito
             )
         }
 
-        // Smooth GPU-safe Liquid Crossfade between NOVA Home and Full-Bleed Live Webpage
+        val statusSafeModifier = if (isFullscreenMode || fullscreenVideoView != null || activeTab.isHome) {
+            Modifier
+        } else {
+            Modifier.statusBarsPadding()
+        }
+
+        // Persistent WebView Stage: keeps active tab visible AND keeps background-audio tabs attached cleanly
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(statusSafeModifier)
+        ) {
+            WebViewHost(
+                tabId = activeTab.id,
+                tabUrl = activeTab.url,
+                isHome = activeTab.isHome,
+                hideWebContent = hideWebContent,
+                isIncognito = activeTab.isIncognito,
+                desktopMode = activeTab.desktopMode,
+                webViewManager = webViewManager
+            )
+        }
+
+        // Smooth GPU-safe Crossfade between NOVA Home and Full-Bleed Live Webpage
         // (avoids offscreen scale RenderNode layers over AndroidView(WebView) & video surfaces)
         AnimatedContent(
             targetState = activeTab.isHome,
             transitionSpec = {
-                fadeIn(tween(240, easing = FastOutSlowInEasing))
-                    .togetherWith(fadeOut(tween(180, easing = FastOutSlowInEasing)))
+                fadeIn(tween(190, easing = FastOutSlowInEasing))
+                    .togetherWith(fadeOut(tween(150, easing = FastOutSlowInEasing)))
             },
-            label = "site_open_liquid_transition",
+            label = "site_open_pro_transition",
             modifier = Modifier.fillMaxSize()
         ) { showingHome ->
             if (showingHome) {
@@ -339,7 +326,6 @@ fun BrowserMainScreen(
                             scaleX = s
                             scaleY = s
                         }
-                        .then(overlayBlurModifier)
                 ) {
                     NovaHomeScreen(
                         isIncognito = activeTab.isIncognito,
@@ -374,43 +360,8 @@ fun BrowserMainScreen(
                     )
                 }
             } else {
-                // Keep Chromium WebView below the status bar & Top Floating Omnibox so Google & sticky headers remain clickable
-                val topBarWebClearance by animateDpAsState(
-                    targetValue = when {
-                        isFullscreenMode || fullscreenVideoView != null -> 0.dp
-                        showTopCapsule -> 64.dp
-                        showCompactScrollBadge -> 36.dp
-                        else -> 0.dp
-                    },
-                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                    label = "webview_top_bar_clearance"
-                )
-                val statusSafeModifier = if (isFullscreenMode || fullscreenVideoView != null) {
-                    Modifier
-                } else {
-                    Modifier.statusBarsPadding()
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                ) {
-                if (!hideWebContent) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(statusSafeModifier)
-                            .padding(top = topBarWebClearance)
-                    ) {
-                        WebViewHost(
-                            tabId = activeTab.id,
-                            tabUrl = activeTab.url,
-                            isIncognito = activeTab.isIncognito,
-                            desktopMode = activeTab.desktopMode,
-                            webViewManager = webViewManager
-                        )
-                    }
-                }
+                // Keep WebView chrome overlays cleanly layered above persistent WebView stage
+                Box(modifier = Modifier.fillMaxSize()) {
 
                     // Subtle soft feathered fade only under the Android status bar icons
                     Box(
@@ -478,75 +429,46 @@ fun BrowserMainScreen(
                         }
                     }
 
-                    // Smooth Frosted Blur Veil over active webpage when 3-dot Menu / Overlays open
+                    // Clean GPU scrim veil over active webpage when 3-dot Menu / Overlays open
                     AnimatedVisibility(
                         visible = hasOverlayOpen,
-                        enter = fadeIn(tween(200)),
-                        exit = fadeOut(tween(180)),
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(130)),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         val glass = LocalNovaGlassColors.current
-                        var expandCompactScrolledBars by remember(activeTab.id, barsHiddenByScroll) { mutableStateOf(false) }
-    val barsVisible = !isFullscreenMode &&
-        fullscreenVideoView == null &&
-        (activeTab.isHome || !barsHiddenByScroll || expandCompactScrolledBars || isOmniboxFocused || findInPage.isActive)
-
-    val showTopCapsule = barsVisible && (settings.showTopBar || isOmniboxFocused || findInPage.isActive)
-    val showBottomCapsule = barsVisible && !isImeVisible && settings.showBottomBar
-    val showCompactScrollBadge = !barsVisible &&
-        !isFullscreenMode &&
-        fullscreenVideoView == null &&
-        !activeTab.isHome &&
-        settings.showTopBar &&
-        !isImeVisible
-
-    Box(modifier = Modifier.fillMaxSize()) {
-                            webBackdropBitmap?.let { bmp ->
-                                Image(
-                                    bitmap = bmp.asImageBitmap(),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.FillBounds,
-                                    filterQuality = FilterQuality.High,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .then(overlayBlurModifier)
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        MaterialTheme.colorScheme.background.copy(
-                                            alpha = if (glass.isDark) 0.44f else 0.38f
-                                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    MaterialTheme.colorScheme.background.copy(
+                                        alpha = if (glass.isDark) 0.56f else 0.46f
                                     )
-                            )
-                        }
+                                )
+                        )
                     }
                 }
             }
         }
 
-        // Top Floating iPhone-Style Transparent Liquid Glass Search & Omnibox Capsule
+        // Top Floating Compact Omnibox Capsule (GPU-only tween for zero-lag scroll)
         AnimatedVisibility(
             visible = showTopCapsule,
             enter = slideInVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) { -it } + fadeIn(),
-            exit = slideOutVertically { -it } + fadeOut(),
+                animationSpec = tween(150, easing = FastOutSlowInEasing)
+            ) { -it } + fadeIn(tween(140)),
+            exit = slideOutVertically(
+                animationSpec = tween(130, easing = FastOutSlowInEasing)
+            ) { -it } + fadeOut(tween(120)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp)
                 .graphicsLayer {
                     val s = overlayDepthScaleState.value
                     scaleX = s
                     scaleY = s
                 }
-                .then(overlayBlurModifier)
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -593,18 +515,19 @@ fun BrowserMainScreen(
             }
         }
 
-        // iOS 26 Safari Compact Address Pill while scrolling down full-screen pages (tap to restore bars)
+        // Compact Address Pill while scrolling down full-screen pages (tap to restore bars)
         AnimatedVisibility(
             visible = showCompactScrollBadge,
             enter = slideInVertically(
-                animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
-            ) { -it } + fadeIn(),
-            exit = slideOutVertically { -it } + fadeOut(),
+                animationSpec = tween(150, easing = FastOutSlowInEasing)
+            ) { -it } + fadeIn(tween(140)),
+            exit = slideOutVertically(
+                animationSpec = tween(130, easing = FastOutSlowInEasing)
+            ) { -it } + fadeOut(tween(120)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 6.dp)
-                .then(overlayBlurModifier)
         ) {
             IphoneLiquidGlassPill(
                 accentGlow = activeTab.isIncognito,
@@ -621,7 +544,7 @@ fun BrowserMainScreen(
                     Icon(
                         imageVector = if (activeTab.isIncognito) Icons.Rounded.PrivacyTip else Icons.Rounded.Lock,
                         contentDescription = null,
-                        tint = if (activeTab.securityState == PageSecurityState.SECURE_HTTPS) MintSecure else glassTheme.accentStart,
+                        tint = if (activeTab.securityState == PageSecurityState.SECURE_HTTPS) MintSecure else LocalNovaGlassColors.current.accentStart,
                         modifier = Modifier.size(13.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -636,16 +559,15 @@ fun BrowserMainScreen(
             }
         }
 
-        // Bottom Floating iPhone (iOS 26 style) Transparent Liquid Glass Capsule Dock
+        // Bottom Floating Navigation Capsule Dock
         AnimatedVisibility(
             visible = showBottomCapsule,
             enter = slideInVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
+                animationSpec = tween(160, easing = FastOutSlowInEasing)
+            ) { it } + fadeIn(tween(140)),
+            exit = slideOutVertically(
+                animationSpec = tween(130, easing = FastOutSlowInEasing)
+            ) { it } + fadeOut(tween(120)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
@@ -655,7 +577,6 @@ fun BrowserMainScreen(
                     scaleX = s
                     scaleY = s
                 }
-                .then(overlayBlurModifier)
         ) {
             IphoneFloatingLiquidDock(
                 isHome = activeTab.isHome,
@@ -671,13 +592,12 @@ fun BrowserMainScreen(
         // Minimal Translucent Corner Menu Handle when Bottom Dock is hidden OR compacted while scrolling down
         AnimatedVisibility(
             visible = !showBottomCapsule && !isFullscreenMode && fullscreenVideoView == null && !isImeVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(140)),
+            exit = fadeOut(tween(120)),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(16.dp)
-                .then(overlayBlurModifier)
         ) {
             IphoneLiquidGlassPill(
                 accentGlow = activeTab.isIncognito
@@ -746,11 +666,29 @@ fun BrowserMainScreen(
                         .statusBarsPadding()
                         .padding(14.dp)
                 ) {
-                    GlassIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Exit fullscreen video",
-                        onClick = onExitFullscreenVideo
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            GlassIconButton(
+                                icon = Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = "Picture in Picture",
+                                onClick = {
+                                    val activity = view.context as? Activity
+                                    if (activity != null) {
+                                        runCatching {
+                                            activity.enterPictureInPictureMode(
+                                                PictureInPictureParams.Builder().build()
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                        GlassIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Exit fullscreen video",
+                            onClick = onExitFullscreenVideo
+                        )
+                    }
                 }
             }
         }
@@ -761,13 +699,12 @@ fun BrowserMainScreen(
 private fun WebViewHost(
     tabId: String,
     tabUrl: String,
+    isHome: Boolean,
+    hideWebContent: Boolean,
     isIncognito: Boolean,
     desktopMode: Boolean,
     webViewManager: TabWebViewManager
 ) {
-    val desiredKey = remember(tabId, isIncognito, desktopMode) {
-        Triple(tabId, isIncognito, desktopMode)
-    }
     AndroidView(
         factory = { ctx ->
             FrameLayout(ctx).apply {
@@ -778,32 +715,55 @@ private fun WebViewHost(
             }
         },
         update = { container ->
-            if (container.tag == desiredKey && container.childCount > 0) {
-                val attached = container.getChildAt(0) as? android.webkit.WebView
-                if (attached != null && attached.url.isNullOrBlank() && tabUrl.startsWith("http")) {
-                    webViewManager.loadUrl(tabId, tabUrl)
-                }
-                return@AndroidView
-            }
-            val wv = webViewManager.getOrCreateWebView(
-                context = container.context,
-                tabId = tabId,
-                isIncognito = isIncognito,
-                desktopMode = desktopMode
-            )
-            if (wv.parent !== container) {
-                (wv.parent as? ViewGroup)?.removeView(wv)
-                container.removeAllViews()
-                container.addView(
-                    wv,
-                    FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
+            val bgAudioTabIds = webViewManager.getBackgroundAudioTabIds()
+            val showActive = !isHome && !hideWebContent
+            val activeWebView = if (showActive) {
+                webViewManager.getOrCreateWebView(
+                    context = container.context,
+                    tabId = tabId,
+                    isIncognito = isIncognito,
+                    desktopMode = desktopMode
                 )
+            } else null
+
+            // Detach views that are neither active nor actively playing background-allowed audio
+            val keepViews = HashSet<android.webkit.WebView>()
+            if (activeWebView != null) keepViews.add(activeWebView)
+            bgAudioTabIds.forEach { bgId ->
+                webViewManager.getExistingWebView(bgId)?.let { keepViews.add(it) }
             }
-            container.tag = desiredKey
-            if (wv.url.isNullOrBlank() && tabUrl.startsWith("http")) {
+
+            for (i in container.childCount - 1 downTo 0) {
+                val child = container.getChildAt(i) as? android.webkit.WebView ?: continue
+                if (child !in keepViews) {
+                    container.removeViewAt(i)
+                }
+            }
+
+            keepViews.forEach { wv ->
+                if (wv.parent !== container) {
+                    (wv.parent as? ViewGroup)?.removeView(wv)
+                    container.addView(
+                        wv,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                }
+                if (wv === activeWebView) {
+                    wv.visibility = View.VISIBLE
+                    wv.isFocusable = true
+                    wv.bringToFront()
+                } else {
+                    wv.visibility = View.INVISIBLE
+                    wv.isFocusable = false
+                }
+            }
+
+            container.visibility = if (keepViews.isEmpty()) View.GONE else View.VISIBLE
+
+            if (activeWebView != null && activeWebView.url.isNullOrBlank() && tabUrl.startsWith("http")) {
                 webViewManager.loadUrl(tabId, tabUrl)
             }
         },
@@ -838,7 +798,7 @@ private fun TopLiquidOmnibox(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
+                    .defaultMinSize(minHeight = 44.dp)
                     .padding(horizontal = 6.dp, vertical = 1.dp)
             ) {
                 val (secIcon, secTint) = when {

@@ -106,7 +106,7 @@ abstract class NovaDatabase : RoomDatabase() {
                 authorName = "Priya Sharma",
                 authorAvatarHex = "#EC4899",
                 rating = 5,
-                comment = "The Liquid Glass design is so smooth and futuristic! NetShield DoH VPN blocks every tracker completely.",
+                comment = "The Pro dark UI is so smooth and responsive! NetShield DoH VPN blocks every tracker completely.",
                 likesCount = 42,
                 isOwnReview = false,
                 createdAt = System.currentTimeMillis() - 86400000L * 2
