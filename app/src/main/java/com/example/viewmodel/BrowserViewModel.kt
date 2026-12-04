@@ -705,12 +705,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onActivityResume() {
+        NovaBackgroundAudioService.stop(getApplication())
         webViewManager.onActivityResume()
         refreshGoogleAuthState()
     }
 
-    fun onActivityPause() {
-        webViewManager.onActivityPause()
+    fun onActivityPause(isInMultiWindow: Boolean = false) {
+        val playing = webViewManager.getActiveAllowedPlayingMedia()
+        if (!isInMultiWindow && playing != null && settings.value.backgroundAudioMode != BackgroundAudioMode.NEVER) {
+            NovaBackgroundAudioService.start(
+                context = getApplication(),
+                title = playing.second,
+                host = playing.first
+            )
+        }
+        webViewManager.onActivityPause(keepVisibleMultiWindow = isInMultiWindow)
     }
 
     fun onAppBackgrounded() {
@@ -722,6 +731,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 host = playing.first
             )
         }
+        webViewManager.onActivityPause(keepVisibleMultiWindow = false)
         // Always lock Private Vault whenever Nova moves to the background so re-entering Private requires auth
         lockIncognitoVault(lockOverlayIfActive = true)
     }
@@ -1888,8 +1898,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 @Suppress("DEPRECATION")
                 ctx.packageManager.getPackageInfo(ctx.packageName, 0)
             }
-            info.versionName ?: "1.0.12"
-        }.getOrDefault("1.0.12")
+            info.versionName ?: "1.0.13"
+        }.getOrDefault("1.0.13")
     }
 
     fun checkForAppUpdates(silent: Boolean = false) {

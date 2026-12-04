@@ -74,7 +74,7 @@ data class BrowserSettings(
     val downloadFolderName: String = "NovaBrowser",
     val downloadTreeUri: String = "",
     val adsDisabledForever: Boolean = false,
-    val backgroundAudioMode: BackgroundAudioMode = BackgroundAudioMode.ASK,
+    val backgroundAudioMode: BackgroundAudioMode = BackgroundAudioMode.ALWAYS,
     val popupBlockMode: PopupBlockMode = PopupBlockMode.AUTO_BLOCK,
     val showBlockedAlerts: Boolean = false,
     val enabledBuiltInExtensionsRaw: String = NovaExtensionEngine.defaultBuiltInIdsJoined(),
@@ -169,7 +169,7 @@ class BrowserPreferences(private val context: Context) {
             adsDisabledForever = prefs[Keys.ADS_DISABLED_FOREVER] ?: false,
             backgroundAudioMode = prefs[Keys.BACKGROUND_AUDIO_MODE]?.let {
                 runCatching { BackgroundAudioMode.valueOf(it) }.getOrNull()
-            } ?: BackgroundAudioMode.ASK,
+            } ?: BackgroundAudioMode.ALWAYS,
             popupBlockMode = prefs[Keys.POPUP_BLOCK_MODE]?.let {
                 runCatching { PopupBlockMode.valueOf(it) }.getOrNull()
             } ?: if (prefs[Keys.POPUP_BLOCKING] == false) PopupBlockMode.OFF else PopupBlockMode.AUTO_BLOCK,

@@ -134,7 +134,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        browserViewModel.onActivityPause()
+        if (!isChangingConfigurations) {
+            browserViewModel.onActivityPause(isInMultiWindow = isInMultiWindowMode)
+        }
         super.onPause()
     }
 

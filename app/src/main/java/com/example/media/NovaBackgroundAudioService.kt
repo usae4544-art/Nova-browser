@@ -7,9 +7,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -18,19 +15,11 @@ import com.example.MainActivity
 import com.example.R
 
 /**
- * Lightweight Foreground Media Playback service with AudioFocus so YouTube and HTML5 website
+ * Lightweight Foreground Media Playback service so YouTube and HTML5 website
  * audio keep playing reliably when Nova Browser moves to the background or the screen locks.
+ * Chromium WebView manages AudioFocus directly; this service never steals focus from it.
  */
 class NovaBackgroundAudioService : Service() {
-
-    private var audioManager: AudioManager? = null
-    private var focusRequest: AudioFocusRequest? = null
-    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
-        if (change == AudioManager.AUDIOFOCUS_LOSS) {
-            onPauseRequested?.invoke()
-            stopSelf()
-        }
-    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -49,7 +38,6 @@ class NovaBackgroundAudioService : Service() {
         }
 
         ensureChannel()
-        requestAudioFocus()
         val title = intent?.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
             ?: "Playing Audio in Background"
         val host = intent?.getStringExtra(EXTRA_HOST)?.takeIf { it.isNotBlank() }
@@ -105,47 +93,8 @@ class NovaBackgroundAudioService : Service() {
     }
 
     override fun onDestroy() {
-        abandonAudioFocus()
         runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
         super.onDestroy()
-    }
-
-    private fun requestAudioFocus() {
-        val am = audioManager ?: (getSystemService(AudioManager::class.java).also { audioManager = it }) ?: return
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    .setOnAudioFocusChangeListener(focusChangeListener)
-                    .build()
-                    .also { focusRequest = it }
-                am.requestAudioFocus(req)
-            } else {
-                @Suppress("DEPRECATION")
-                am.requestAudioFocus(
-                    focusChangeListener,
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.AUDIOFOCUS_GAIN
-                )
-            }
-        }
-    }
-
-    private fun abandonAudioFocus() {
-        val am = audioManager ?: return
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                focusRequest?.let { am.abandonAudioFocusRequest(it) }
-            } else {
-                @Suppress("DEPRECATION")
-                am.abandonAudioFocus(focusChangeListener)
-            }
-        }
     }
 
     private fun ensureChannel() {

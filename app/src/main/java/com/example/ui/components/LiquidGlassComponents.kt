@@ -348,30 +348,31 @@ fun IphoneLiquidGlassPill(
             } else {
                 Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF1A2B5E).copy(alpha = 0.95f),
-                        Color(0xFF131D46).copy(alpha = 0.96f),
-                        Color(0xFF1B1645).copy(alpha = 0.97f)
+                        Color(0xFF0F2954).copy(alpha = 0.94f),
+                        Color(0xFF0B1C3D).copy(alpha = 0.96f),
+                        Color(0xFF10244D).copy(alpha = 0.97f)
                     )
                 )
             }
         } else {
             Brush.linearGradient(
                 colors = listOf(
-                    Color(0xFFE5EFFD),
-                    Color(0xFFD6E4FA),
-                    Color(0xFFE0DCFA)
+                    Color(0xFFE6F0FE),
+                    Color(0xFFD7E8FC),
+                    Color(0xFFE1EAFF)
                 )
             )
         }
     }
 
-    val refractiveRimBrush = remember(glass.isDark, accentGlow, glass.accentStart, glass.accentEnd) {
+    val refractiveRimBrush = remember(glass.isDark, glass.isIncognito, accentGlow, glass.accentStart, glass.accentEnd) {
+        val secondaryGlow = if (glass.isIncognito) glass.accentEnd else Color(0xFF60A5FA)
         if (accentGlow) {
             Brush.linearGradient(
                 colors = listOf(
                     glass.accentStart.copy(alpha = if (glass.isDark) 0.78f else 0.72f),
                     Color.White.copy(alpha = if (glass.isDark) 0.34f else 0.72f),
-                    glass.accentEnd.copy(alpha = if (glass.isDark) 0.68f else 0.62f)
+                    secondaryGlow.copy(alpha = if (glass.isDark) 0.66f else 0.62f)
                 )
             )
         } else if (glass.isDark) {
@@ -379,7 +380,7 @@ fun IphoneLiquidGlassPill(
                 colors = listOf(
                     glass.accentStart.copy(alpha = 0.56f),
                     Color.White.copy(alpha = 0.24f),
-                    glass.accentEnd.copy(alpha = 0.46f)
+                    secondaryGlow.copy(alpha = 0.46f)
                 )
             )
         } else {
@@ -387,18 +388,19 @@ fun IphoneLiquidGlassPill(
                 colors = listOf(
                     Color(0xFF93C5FD).copy(alpha = 0.75f),
                     Color.White.copy(alpha = 0.85f),
-                    Color(0xFF818CF8).copy(alpha = 0.65f)
+                    Color(0xFF60A5FA).copy(alpha = 0.65f)
                 )
             )
         }
     }
 
+    val ambientShadowColor = if (glass.isIncognito) glass.accentEnd else Color(0xFF2563EB)
     Box(
         modifier = modifier
             .shadow(
                 elevation = if (accentGlow) 12.dp else 8.dp,
                 shape = pillShape,
-                ambientColor = glass.accentEnd.copy(alpha = if (glass.isDark) 0.38f else 0.22f),
+                ambientColor = ambientShadowColor.copy(alpha = if (glass.isDark) 0.34f else 0.20f),
                 spotColor = glass.accentStart.copy(alpha = if (glass.isDark) 0.46f else 0.28f)
             )
             .clip(pillShape)
@@ -406,11 +408,12 @@ fun IphoneLiquidGlassPill(
             .drawWithCache {
                 val w = size.width
                 val h = size.height
+                val sheenEnd = if (glass.isIncognito) glass.accentEnd else Color(0xFF3B82F6)
                 val sheenBrush = Brush.horizontalGradient(
                     colors = listOf(
                         glass.accentStart.copy(alpha = if (glass.isDark) 0.14f else 0.12f),
-                        Color.White.copy(alpha = if (glass.isDark) 0.07f else 0.18f),
-                        glass.accentEnd.copy(alpha = if (glass.isDark) 0.14f else 0.10f)
+                        Color.White.copy(alpha = if (glass.isDark) 0.08f else 0.18f),
+                        sheenEnd.copy(alpha = if (glass.isDark) 0.14f else 0.10f)
                     )
                 )
                 val topRimGlow = Brush.verticalGradient(

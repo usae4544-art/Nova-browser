@@ -81,15 +81,15 @@ data class SakugaPalette(
                 fill = Color(0xFF172247),
                 shade = Color(0xFF0C1229),
                 line = ElectricCyan,
-                accent = Color(0xFFFF5FA8),
+                accent = Color(0xFF818CF8),
                 sparkleFill = Color(0xFFE0F2FE),
                 isDark = true
             )
             else -> SakugaPalette(
                 fill = Color(0xFFFFFFFF),
-                shade = Color(0xFFB8B3FF),
-                line = Color(0xFF5A4FD8),
-                accent = Color(0xFFFF5FA8),
+                shade = Color(0xFFBFDBFE),
+                line = Color(0xFF2563EB),
+                accent = Color(0xFF0284C7),
                 sparkleFill = Color(0xFFFFFFFF),
                 isDark = false
             )

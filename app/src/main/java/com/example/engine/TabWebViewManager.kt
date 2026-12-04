@@ -217,12 +217,39 @@ class TabWebViewManager(
         snapshotWebViews().forEach { (_, wv) ->
             runCatching {
                 wv.evaluateJavascript(
-                    "document.querySelectorAll('video,audio').forEach(function(m){try{if(!m.paused)m.pause();}catch(e){}});",
+                    "window.__novaManualPaused=true;document.querySelectorAll('video,audio').forEach(function(m){try{if(!m.paused)m.pause();}catch(e){}});",
                     null
                 )
             }
         }
         activeAudioTabs.clear()
+    }
+
+    private fun shouldKeepBackgroundPlaybackForTab(tabId: String): Boolean {
+        if (currentSettings.backgroundAudioMode == BackgroundAudioMode.NEVER) return false
+        val playingHost = activeAudioTabs[tabId]?.first.orEmpty()
+        if (playingHost.isNotBlank() && isBackgroundAudioAllowedForHost(playingHost)) {
+            return true
+        }
+        val pageUrl = currentPageUrls[tabId] ?: return false
+        return isBackgroundAudioAllowedForUrl(pageUrl) && isKnownMediaHost(pageUrl)
+    }
+
+    private fun isKnownMediaHost(pageUrl: String?): Boolean {
+        val host = UrlResolver.extractHost(pageUrl).removePrefix("www.")
+        if (host.isBlank()) return false
+        return host.endsWith("youtube.com") ||
+            host == "youtu.be" ||
+            host.endsWith("youtube-nocookie.com") ||
+            host.endsWith("twitch.tv") ||
+            host.endsWith("vimeo.com") ||
+            host.endsWith("soundcloud.com") ||
+            host.endsWith("spotify.com") ||
+            host.endsWith("jiosaavn.com") ||
+            host.endsWith("gaana.com") ||
+            host.endsWith("wynk.in") ||
+            host.endsWith("dailymotion.com") ||
+            host.endsWith("rumble.com")
     }
 
     fun onActiveTabChanged(activeTabId: String) {
@@ -350,7 +377,12 @@ class TabWebViewManager(
 
         evictOldestIfNeeded(excludeTabId = tabId)
 
-        val webView = WebView(context).apply {
+        val webView = object : WebView(context) {
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                val keepVisible = visibility != View.VISIBLE && shouldKeepBackgroundPlaybackForTab(tabId)
+                super.onWindowVisibilityChanged(if (keepVisible) View.VISIBLE else visibility)
+            }
+        }.apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -420,14 +452,16 @@ class TabWebViewManager(
         snapshotWebViews().forEach { (_, wv) -> runCatching { wv.onResume(); wv.resumeTimers() } }
     }
 
-    fun onActivityPause() {
+    fun onActivityPause(keepVisibleMultiWindow: Boolean = false) {
         snapshotWebViews().forEach { (tabId, wv) ->
-            val playingHost = activeAudioTabs[tabId]?.first.orEmpty()
-            val keepPlaying = playingHost.isNotBlank() && isBackgroundAudioAllowedForHost(playingHost)
+            val keepPlaying = keepVisibleMultiWindow || shouldKeepBackgroundPlaybackForTab(tabId)
             if (!keepPlaying) {
                 runCatching { wv.onPause() }
             } else {
-                runCatching { wv.resumeTimers() }
+                runCatching {
+                    wv.resumeTimers()
+                    injectBackgroundMediaScript(wv, tabId, currentPageUrls[tabId])
+                }
             }
         }
     }
@@ -897,6 +931,9 @@ class TabWebViewManager(
                 }
                 val resolvedUrl = url ?: view?.url.orEmpty()
                 currentPageUrls[tabId] = resolvedUrl
+                if (view != null) {
+                    injectBackgroundMediaScript(view, tabId, resolvedUrl)
+                }
                 callbacks?.onNavigationStateChanged(
                     tabId,
                     resolvedUrl,
@@ -1239,11 +1276,15 @@ class TabWebViewManager(
                     window.__novaBgAudioAllowed = $bgAllowed;
                     if (window.__novaMediaBridgeBound) return;
                     window.__novaMediaBridgeBound = true;
+                    window.__novaManualPaused = false;
+                    var lastBgEventAt = 0;
+                    var lastReportAt = 0;
 
                     var origHiddenDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden') ||
                         Object.getOwnPropertyDescriptor(document, 'hidden');
                     var origVisDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState') ||
                         Object.getOwnPropertyDescriptor(document, 'visibilityState');
+                    var origHasFocus = Document.prototype.hasFocus;
 
                     try {
                         Object.defineProperty(document, 'hidden', {
@@ -1266,15 +1307,23 @@ class TabWebViewManager(
                                 return origVisDesc && origVisDesc.get ? origVisDesc.get.call(document) : 'visible';
                             }
                         });
+                        if (origHasFocus) {
+                            document.hasFocus = function() {
+                                if (window.__novaBgAudioAllowed) return true;
+                                return origHasFocus.call(document);
+                            };
+                        }
                     } catch (e) {}
 
-                    ['visibilitychange', 'webkitvisibilitychange'].forEach(function(evName) {
+                    ['visibilitychange', 'webkitvisibilitychange', 'pagehide', 'freeze', 'blur'].forEach(function(evName) {
                         window.addEventListener(evName, function(e) {
+                            lastBgEventAt = Date.now();
                             if (window.__novaBgAudioAllowed) {
                                 e.stopImmediatePropagation();
                             }
                         }, true);
                         document.addEventListener(evName, function(e) {
+                            lastBgEventAt = Date.now();
                             if (window.__novaBgAudioAllowed) {
                                 e.stopImmediatePropagation();
                             }
@@ -1287,7 +1336,7 @@ class TabWebViewManager(
                         var anyAudiblePlaying = false;
                         for (var i = 0; i < list.length; i++) {
                             var m = list[i];
-                            if (!m.paused && !m.ended && !m.muted && m.readyState >= 2) {
+                            if (!m.paused && !m.ended && !m.muted && (m.readyState >= 1 || m.currentTime > 0)) {
                                 anyAudiblePlaying = true;
                                 break;
                             }
@@ -1299,14 +1348,39 @@ class TabWebViewManager(
                         );
                     }
 
-                    ['play', 'playing', 'pause', 'ended', 'emptied', 'volumechange'].forEach(function(ev) {
+                    ['play', 'playing', 'canplay', 'loadeddata', 'pause', 'ended', 'emptied', 'volumechange'].forEach(function(ev) {
                         document.addEventListener(ev, function(e) {
-                            if (e && e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) {
-                                reportMediaState();
+                            var target = e && e.target;
+                            if (!target || (target.tagName !== 'VIDEO' && target.tagName !== 'AUDIO')) return;
+                            if (ev === 'play' || ev === 'playing') {
+                                window.__novaManualPaused = false;
+                            } else if (ev === 'pause' && window.__novaBgAudioAllowed && !window.__novaManualPaused) {
+                                if (Date.now() - lastBgEventAt < 900 && !target.ended && !target.muted) {
+                                    setTimeout(function() {
+                                        try {
+                                            if (target.paused && !target.ended && window.__novaBgAudioAllowed && !window.__novaManualPaused) {
+                                                var p = target.play();
+                                                if (p && p.catch) p.catch(function(){});
+                                            }
+                                        } catch (err) {}
+                                    }, 120);
+                                }
                             }
+                            reportMediaState();
                         }, true);
                     });
 
+                    document.addEventListener('timeupdate', function(e) {
+                        var target = e && e.target;
+                        if (!target || (target.tagName !== 'VIDEO' && target.tagName !== 'AUDIO')) return;
+                        var now = Date.now();
+                        if (now - lastReportAt >= 800) {
+                            lastReportAt = now;
+                            reportMediaState();
+                        }
+                    }, true);
+
+                    reportMediaState();
                     setTimeout(reportMediaState, 400);
                 } catch (e) {}
             })();

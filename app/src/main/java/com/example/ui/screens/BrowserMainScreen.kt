@@ -93,6 +93,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -272,6 +273,7 @@ fun BrowserMainScreen(
         (settings.showTopBar || isOmniboxFocused || findInPage.isActive)
     val showBottomCapsule = barsVisible && !isImeVisible && settings.showBottomBar
     val showCompactScrollBadge = false
+    val isCompactWindowWidth = LocalConfiguration.current.screenWidthDp < 360
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (activeTab.isHome || hasOverlayOpen || hideWebContent) {
@@ -465,7 +467,7 @@ fun BrowserMainScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .padding(horizontal = if (isCompactWindowWidth) 8.dp else 12.dp, vertical = 4.dp)
                 .graphicsLayer {
                     val s = overlayDepthScaleState.value
                     scaleX = s
@@ -573,7 +575,7 @@ fun BrowserMainScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 12.dp)
+                .padding(horizontal = if (isCompactWindowWidth) 10.dp else 24.dp, vertical = if (isCompactWindowWidth) 8.dp else 12.dp)
                 .graphicsLayer {
                     val s = overlayDepthScaleState.value
                     scaleX = s
@@ -1034,9 +1036,10 @@ private fun IphoneFloatingLiquidDock(
     IphoneLiquidGlassPill(
         accentGlow = true,
         modifier = Modifier
-            .widthIn(min = 248.dp, max = 320.dp)
+            .widthIn(min = 212.dp, max = 320.dp)
             .testTag("iphone_liquid_glass_dock")
     ) {
+        val dockSecondary = if (isIncognito) glass.accentEnd else Color(0xFF3B82F6)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1059,7 +1062,7 @@ private fun IphoneFloatingLiquidDock(
                                 Brush.linearGradient(
                                     listOf(
                                         glass.accentStart.copy(alpha = if (glass.isDark) 0.36f else 0.24f),
-                                        glass.accentEnd.copy(alpha = if (glass.isDark) 0.28f else 0.18f)
+                                        dockSecondary.copy(alpha = if (glass.isDark) 0.28f else 0.18f)
                                     )
                                 )
                             )
@@ -1068,7 +1071,7 @@ private fun IphoneFloatingLiquidDock(
                                 brush = Brush.linearGradient(
                                     listOf(
                                         glass.accentStart.copy(alpha = 0.78f),
-                                        glass.accentEnd.copy(alpha = 0.56f)
+                                        dockSecondary.copy(alpha = 0.56f)
                                     )
                                 ),
                                 shape = RoundedCornerShape(50)
