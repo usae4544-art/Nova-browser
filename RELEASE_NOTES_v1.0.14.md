@@ -1,0 +1,4 @@
+## What's New in Nova Browser v1.0.14
+
+- **Floating / Flexible / Mini Window Manifest & CaptionBar Fix (ColorOS, OxygenOS, Vivo Funtouch OS / OriginOS):** Switched `MainActivity` launchMode from `singleTask` to `singleTop` (with explicit `FLAG_ACTIVITY_SINGLE_TOP | FLAG_ACTIVITY_CLEAR_TOP` on shortcut and notification intents), removed conflicting `PROPERTY_ACTIVITY_EMBEDDING_SPLITS_ENABLED` split-container property and restrictive `<layout>` gravity bounds, added `android:appCategory="productivity"`, and added `WindowInsets.captionBar` padding so the top search bar clears freeform window handle bars cleanly.
+- **Includes all v1.0.13 fixes:** Background YouTube playback fix on minimize (removed duplicate `AudioFocus` eviction, added `NovaWebView` `onWindowVisibilityChanged` keep-alive, and hardened background JS media state), restored classic `NOVA` startup logo, ocean-blue Search Bar & dock styling, and native Android Split-Screen multi-resume lifecycle.

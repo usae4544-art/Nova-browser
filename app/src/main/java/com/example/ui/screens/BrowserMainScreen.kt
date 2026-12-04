@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,9 +42,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -287,7 +290,7 @@ fun BrowserMainScreen(
         } else {
             Modifier
                 .background(MaterialTheme.colorScheme.background)
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.captionBar))
                 .padding(top = if (settings.showTopBar) 56.dp else 0.dp)
         }
 
@@ -372,7 +375,7 @@ fun BrowserMainScreen(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .statusBarsPadding()
+                            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.captionBar))
                             .height(14.dp)
                             .background(
                                 Brush.verticalGradient(
@@ -466,7 +469,7 @@ fun BrowserMainScreen(
             ) { -it } + fadeOut(tween(120)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.captionBar))
                 .padding(horizontal = if (isCompactWindowWidth) 8.dp else 12.dp, vertical = 4.dp)
                 .graphicsLayer {
                     val s = overlayDepthScaleState.value
@@ -530,7 +533,7 @@ fun BrowserMainScreen(
             ) { -it } + fadeOut(tween(120)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.captionBar))
                 .padding(horizontal = 24.dp, vertical = 6.dp)
         ) {
             IphoneLiquidGlassPill(
@@ -667,7 +670,7 @@ fun BrowserMainScreen(
                 IphoneLiquidGlassPill(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .statusBarsPadding()
+                        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.captionBar))
                         .padding(14.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

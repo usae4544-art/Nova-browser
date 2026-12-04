@@ -48,7 +48,7 @@ object WebAppInstaller {
                 action = Intent.ACTION_VIEW
                 data = Uri.parse(cleanUrl)
                 putExtra(EXTRA_STANDALONE_WEB_APP, true)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
 
             val iconBitmap = createLiquidGlassSiteIcon(cleanTitle, cleanUrl)

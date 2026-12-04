@@ -794,8 +794,8 @@ fun SettingsScreen(
                                 @Suppress("DEPRECATION")
                                 context.packageManager.getPackageInfo(context.packageName, 0)
                             }
-                            pkg.versionName ?: "1.0.13"
-                        }.getOrDefault("1.0.13")
+                            pkg.versionName ?: "1.0.14"
+                        }.getOrDefault("1.0.14")
                     }
                     Text(
                         text = "Nova Browser v$installedVersion",
