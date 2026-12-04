@@ -61,8 +61,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
@@ -105,6 +111,7 @@ fun GlassOverlayScaffold(
     Box(modifier = Modifier.fillMaxSize()) {
         NovaWallpaperBackground(isIncognito = isIncognito)
         Box(modifier = Modifier.matchParentSize().consumeAllTouches())
+        val glass = LocalNovaGlassColors.current
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -114,6 +121,7 @@ fun GlassOverlayScaffold(
             LiquidGlassSurface(
                 shape = RoundedCornerShape(24.dp),
                 strong = true,
+                accentBorder = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -143,12 +151,79 @@ fun GlassOverlayScaffold(
                     trailingActions()
                 }
             }
+            val fadeEdge = 28.dp
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                content()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.Offscreen
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            val edgePx = fadeEdge.toPx().coerceAtMost(size.height * 0.22f)
+                            if (edgePx > 1f && size.height > edgePx * 2f) {
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, Color.Black),
+                                        startY = 0f,
+                                        endY = edgePx
+                                    ),
+                                    size = Size(size.width, edgePx),
+                                    blendMode = BlendMode.DstIn
+                                )
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(Color.Black, Color.Transparent),
+                                        startY = size.height - edgePx,
+                                        endY = size.height
+                                    ),
+                                    topLeft = Offset(0f, size.height - edgePx),
+                                    size = Size(size.width, edgePx),
+                                    blendMode = BlendMode.DstIn
+                                )
+                            }
+                        }
+                ) {
+                    content()
+                }
+
+                val auraCyan = if (isIncognito) glass.accentStart else Color(0xFF38BDF8)
+                val auraBlue = if (isIncognito) glass.accentEnd else Color(0xFF2563EB)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    auraCyan.copy(alpha = if (glass.isDark) 0.22f else 0.16f),
+                                    auraBlue.copy(alpha = if (glass.isDark) 0.10f else 0.06f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(28.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    auraBlue.copy(alpha = if (glass.isDark) 0.12f else 0.08f),
+                                    auraCyan.copy(alpha = if (glass.isDark) 0.24f else 0.16f)
+                                )
+                            )
+                        )
+                )
             }
         }
     }
