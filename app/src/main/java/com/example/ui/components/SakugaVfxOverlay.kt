@@ -478,7 +478,8 @@ private class KiraParticle(
     val x: Float,
     val y: Float,
     val radiusDp: Float,
-    life: Float
+    life: Float,
+    val tintedCore: Boolean = false
 ) : SakugaParticle(life) {
     private val path = Path()
 
@@ -495,7 +496,7 @@ private class KiraParticle(
         path.close()
         translate(left = x, top = y) {
             rotateRad(radians = sin(t * 3f) * 0.22f, pivot = Offset.Zero) {
-                drawPath(path = path, color = p.sparkleFill)
+                drawPath(path = path, color = if (tintedCore) p.line else p.sparkleFill)
                 drawPath(path = path, color = p.accent, style = Stroke(width = 1.8f * density, join = StrokeJoin.Round))
             }
         }
@@ -510,23 +511,25 @@ private class CharPopParticle(
     life: Float
 ) : SakugaParticle(life) {
     override fun DrawScope.draw(k: Float, t: Float, density: Float, p: SakugaPalette) {
-        val alpha = (1f - inCubic(clamp01((k - 0.30f) / 0.70f))).coerceIn(0f, 1f)
+        val alpha = (1f - inCubic(clamp01((k - 0.34f) / 0.66f))).coerceIn(0f, 1f)
         if (alpha <= 0.02f) return
 
-        val popScale = (0.65f + 0.52f * outBack(clamp01(k / 0.42f))).coerceIn(0.4f, 1.32f)
+        val popScale = (0.72f + 0.56f * outBack(clamp01(k / 0.42f))).coerceIn(0.5f, 1.38f)
         val driftY = outCubic(k) * travelYDp * density
         val px = x
         val py = y + driftY + 5f * density
-        val textSizePx = 15f * density * popScale
+        val textSizePx = 15.5f * density * popScale
 
         val canvas = drawContext.canvas.nativeCanvas
+        val outlineColor = if (p.isDark) p.accent else p.line
+        val fillColor = if (p.isDark) p.line else p.accent
         sharedStrokePaint.textSize = textSizePx
-        sharedStrokePaint.strokeWidth = 2.6f * density
-        sharedStrokePaint.color = p.line.copy(alpha = alpha * 0.85f).toArgb()
+        sharedStrokePaint.strokeWidth = 2.8f * density
+        sharedStrokePaint.color = outlineColor.copy(alpha = alpha * 0.92f).toArgb()
         canvas.drawText(text, px, py, sharedStrokePaint)
 
         sharedFillPaint.textSize = textSizePx
-        sharedFillPaint.color = (if (p.isDark) p.sparkleFill else p.accent).copy(alpha = alpha).toArgb()
+        sharedFillPaint.color = fillColor.copy(alpha = alpha).toArgb()
         canvas.drawText(text, px, py, sharedFillPaint)
     }
 
@@ -881,27 +884,46 @@ class SakugaVfxController(
         if (reducedMotion) return
         val c = toLocal(rootCenter)
         val dp = density.coerceAtLeast(1f)
-        // Fan subtle colored micro-ticks away from the caret without flashing white shapes or text over user input.
-        val nearTopBar = c.y < 92f * dp
+        val nearTopBar = c.y < 140f * dp
         val tickDir = if (nearTopBar) {
-            (PI * 0.42f).toFloat() + rndF(-0.35f, 0.35f)
+            (PI * 0.48f).toFloat() + rndF(-0.35f, 0.35f)
         } else {
-            (-PI / 2f).toFloat() + rndF(-0.30f, 0.30f)
+            (-PI / 2f).toFloat() + rndF(-0.32f, 0.32f)
         }
-        val directionalOffsetY = if (nearTopBar) 5f * dp else -6f * dp
+        val outwardOffsetY = if (nearTopBar) 16f * dp else -16f * dp
 
         addParticle(
             TicksParticle(
                 x = c.x,
-                y = c.y + directionalOffsetY,
-                count = if (typedChar.isNullOrBlank()) 2 else 3,
-                radiusDp = 4.5f,
-                lengthDp = 5.5f,
+                y = c.y + if (nearTopBar) 12f * dp else -12f * dp,
+                count = 3,
+                radiusDp = 6f,
+                lengthDp = 8.5f,
                 dir = tickDir,
-                fan = 0.62f,
-                life = 0.24f
+                fan = 0.65f,
+                life = 0.28f
             )
         )
+        addParticle(
+            KiraParticle(
+                x = c.x + rndF(-10f, 10f) * dp,
+                y = c.y + outwardOffsetY,
+                radiusDp = 6.2f,
+                life = 0.32f,
+                tintedCore = true
+            )
+        )
+        if (!typedChar.isNullOrBlank()) {
+            addParticle(
+                CharPopParticle(
+                    x = c.x,
+                    y = c.y + outwardOffsetY,
+                    text = typedChar,
+                    travelYDp = if (nearTopBar) 16f else -18f,
+                    life = 0.36f
+                )
+            )
+        }
     }
 
     /**
@@ -1090,7 +1112,8 @@ internal fun computeCaretOffsetInField(
 }
 
 internal fun extractInsertedCharacter(previousText: String, next: TextFieldValue): String? {
-    if (next.text.length <= previousText.length) return null
+    val isFirstCharOverSelection = previousText.length > 2 && next.text.length == 1 && next.selection.end == 1
+    if (next.text.length <= previousText.length && !isFirstCharOverSelection) return null
     val idx = next.selection.end - 1
     if (idx !in next.text.indices) return null
     val ch = next.text[idx]

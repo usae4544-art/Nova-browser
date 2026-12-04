@@ -13,6 +13,7 @@ import com.example.data.local.UserAccountEntity
 import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.BrowserPreferences
 import com.example.data.preferences.BrowserSettings
+import com.example.data.preferences.PopupBlockMode
 import com.example.data.preferences.SearchEngine
 import com.example.engine.SecurityUtils
 import com.example.ui.theme.AppThemeMode
@@ -400,6 +401,8 @@ class BrowserRepository(
     suspend fun setThirdPartyCookiesEnabled(enabled: Boolean) = preferences.setThirdPartyCookiesEnabled(enabled)
     suspend fun setJavaScriptEnabled(enabled: Boolean) = preferences.setJavaScriptEnabled(enabled)
     suspend fun setPopupBlockingEnabled(enabled: Boolean) = preferences.setPopupBlockingEnabled(enabled)
+    suspend fun setPopupBlockMode(mode: PopupBlockMode) = preferences.setPopupBlockMode(mode)
+    suspend fun setShowBlockedAlerts(show: Boolean) = preferences.setShowBlockedAlerts(show)
     suspend fun setAutoDarkWebsites(enabled: Boolean) = preferences.setAutoDarkWebsites(enabled)
     suspend fun setShowTopBar(enabled: Boolean) = preferences.setShowTopBar(enabled)
     suspend fun setShowBottomBar(enabled: Boolean) = preferences.setShowBottomBar(enabled)

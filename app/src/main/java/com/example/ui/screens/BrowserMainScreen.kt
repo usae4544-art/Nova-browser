@@ -265,14 +265,13 @@ fun BrowserMainScreen(
         fullscreenVideoView == null &&
         (activeTab.isHome || !barsHiddenByScroll || expandCompactScrolledBars || isOmniboxFocused || findInPage.isActive)
 
-    val showTopCapsule = barsVisible && (settings.showTopBar || isOmniboxFocused || findInPage.isActive)
-    val showBottomCapsule = barsVisible && !isImeVisible && settings.showBottomBar
-    val showCompactScrollBadge = !barsVisible &&
-        !isFullscreenMode &&
+    // Keep top search bar anchored cleanly whenever enabled so fixed-header sites (YouTube/Google)
+    // never jump or slide behind the top capsule during scrolling.
+    val showTopCapsule = !isFullscreenMode &&
         fullscreenVideoView == null &&
-        !activeTab.isHome &&
-        settings.showTopBar &&
-        !isImeVisible
+        (settings.showTopBar || isOmniboxFocused || findInPage.isActive)
+    val showBottomCapsule = barsVisible && !isImeVisible && settings.showBottomBar
+    val showCompactScrollBadge = false
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (activeTab.isHome || hasOverlayOpen || hideWebContent) {
@@ -284,7 +283,10 @@ fun BrowserMainScreen(
         val statusSafeModifier = if (isFullscreenMode || fullscreenVideoView != null || activeTab.isHome) {
             Modifier
         } else {
-            Modifier.statusBarsPadding()
+            Modifier
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding()
+                .padding(top = if (settings.showTopBar) 56.dp else 0.dp)
         }
 
         // Persistent WebView Stage: keeps active tab visible AND keeps background-audio tabs attached cleanly
@@ -790,7 +792,7 @@ private fun TopLiquidOmnibox(
 ) {
     val glass = LocalNovaGlassColors.current
     IphoneLiquidGlassPill(
-        accentGlow = isFocused || activeTab.isIncognito || activeTab.isLoading,
+        accentGlow = true,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1030,7 +1032,7 @@ private fun IphoneFloatingLiquidDock(
     val lensHeightLift = 1f + (stretchPx / with(density) { 80.dp.toPx() }).coerceIn(0f, 0.08f)
 
     IphoneLiquidGlassPill(
-        accentGlow = isIncognito,
+        accentGlow = true,
         modifier = Modifier
             .widthIn(min = 248.dp, max = 320.dp)
             .testTag("iphone_liquid_glass_dock")
@@ -1056,17 +1058,17 @@ private fun IphoneFloatingLiquidDock(
                             .background(
                                 Brush.linearGradient(
                                     listOf(
-                                        glass.accentStart.copy(alpha = if (glass.isDark) 0.28f else 0.18f),
-                                        glass.accentEnd.copy(alpha = if (glass.isDark) 0.20f else 0.14f)
+                                        glass.accentStart.copy(alpha = if (glass.isDark) 0.36f else 0.24f),
+                                        glass.accentEnd.copy(alpha = if (glass.isDark) 0.28f else 0.18f)
                                     )
                                 )
                             )
                             .border(
-                                width = 0.85.dp,
-                                brush = Brush.verticalGradient(
+                                width = 1.0.dp,
+                                brush = Brush.linearGradient(
                                     listOf(
-                                        Color.White.copy(alpha = if (glass.isDark) 0.34f else 0.50f),
-                                        glass.accentStart.copy(alpha = 0.42f)
+                                        glass.accentStart.copy(alpha = 0.78f),
+                                        glass.accentEnd.copy(alpha = 0.56f)
                                     )
                                 ),
                                 shape = RoundedCornerShape(50)
@@ -1151,17 +1153,17 @@ private fun IphoneFloatingLiquidDock(
                             .background(
                                 Brush.linearGradient(
                                     listOf(
-                                        glass.accentStart.copy(alpha = 0.14f),
-                                        glass.accentEnd.copy(alpha = 0.14f)
+                                        glass.accentStart.copy(alpha = 0.24f),
+                                        glass.accentEnd.copy(alpha = 0.22f)
                                     )
                                 )
                             )
                             .border(
-                                width = 1.2.dp,
+                                width = 1.25.dp,
                                 brush = Brush.linearGradient(
                                     listOf(
-                                        glass.accentStart.copy(alpha = 0.55f),
-                                        glass.accentEnd.copy(alpha = 0.45f)
+                                        glass.accentStart.copy(alpha = 0.80f),
+                                        glass.accentEnd.copy(alpha = 0.65f)
                                     )
                                 ),
                                 shape = RoundedCornerShape(9.dp)

@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import android.webkit.PermissionRequest
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -72,6 +73,7 @@ import kotlinx.coroutines.delay
 import com.example.ui.screens.AdBlockDashboardScreen
 import com.example.ui.screens.AppUpdateLiquidGlassDialog
 import com.example.ui.screens.BackgroundAudioAskBar
+import com.example.ui.screens.PopupAskBar
 import com.example.ui.screens.BookmarksScreen
 import com.example.ui.screens.BrowserMainScreen
 import com.example.ui.screens.BrowserMenuOverlay
@@ -197,6 +199,7 @@ fun NovaBrowserApp(
     val isCheckingForUpdates by viewModel.isCheckingForUpdates.collectAsStateWithLifecycle()
     val pendingSignatureConflict by viewModel.pendingSignatureConflict.collectAsStateWithLifecycle()
     val pendingBackgroundAudioHost by viewModel.pendingBackgroundAudioHost.collectAsStateWithLifecycle()
+    val pendingPopupPermission by viewModel.pendingPopupPermission.collectAsStateWithLifecycle()
     val updateDownload by viewModel.updateDownloadEntity.collectAsStateWithLifecycle()
     val homeAdDismissed by viewModel.homeAdBannerDismissed.collectAsStateWithLifecycle()
     val homeAdController = remember { NovaHomeAdController(NovaAdSlot.BANNER_320X50) }
@@ -364,6 +367,28 @@ fun NovaBrowserApp(
         val sakugaVfx = rememberSakugaVfxController()
 
         CompositionLocalProvider(LocalSakugaVfx provides sakugaVfx) {
+            val activity = context as? Activity
+            BackHandler(
+                enabled = activeOverlay == BrowserOverlay.None &&
+                    !isIncognitoVaultLocked &&
+                    !showSiteSecurityDialog &&
+                    !showInstallWebAppDialog &&
+                    !showUserAccountDialog &&
+                    sslWarning == null &&
+                    sitePermissionPrompt == null &&
+                    incognitoPinChallenge == null &&
+                    pendingUnknownSourcesInstall == null &&
+                    pendingSignatureConflict == null &&
+                    availableAppUpdate == null
+            ) {
+                when {
+                    pendingPopupPermission != null -> viewModel.dismissPendingPopupPrompt()
+                    pendingBackgroundAudioHost != null ->
+                        viewModel.dismissBackgroundAudioPrompt(pendingBackgroundAudioHost.orEmpty())
+                    viewModel.hasActiveBackgroundMedia() -> activity?.moveTaskToBack(true)
+                    else -> activity?.finish()
+                }
+            }
             Box(modifier = Modifier.fillMaxSize()) {
             BrowserMainScreen(
                 activeTab = activeTab,
@@ -739,6 +764,8 @@ fun NovaBrowserApp(
                             onSetThirdPartyCookies = viewModel::setThirdPartyCookiesEnabled,
                             onSetJavaScript = viewModel::setJavaScriptEnabled,
                             onSetPopupBlocking = viewModel::setPopupBlockingEnabled,
+                            onSetPopupBlockMode = viewModel::setPopupBlockMode,
+                            onSetShowBlockedAlerts = viewModel::setShowBlockedAlerts,
                             onSetAllowCamera = viewModel::setAllowCameraSites,
                             onSetAllowMic = viewModel::setAllowMicSites,
                             onSetAllowLocation = viewModel::setAllowLocationSites,
@@ -1054,15 +1081,15 @@ fun NovaBrowserApp(
                 else -> 22.dp
             }
             if (activeOverlay == BrowserOverlay.None && !isIncognitoVaultLocked) {
-                pendingBackgroundAudioHost?.let { host ->
-                    BackgroundAudioAskBar(
-                        host = host,
-                        onAllowSite = { viewModel.allowBackgroundAudioForHost(host) },
-                        onAlwaysAllSites = {
-                            viewModel.setBackgroundAudioMode(com.example.data.preferences.BackgroundAudioMode.ALWAYS)
-                        },
-                        onDeny = { viewModel.denyBackgroundAudioForHost(host) },
-                        onDismiss = { viewModel.dismissBackgroundAudioPrompt(host) },
+                val popupPrompt = pendingPopupPermission
+                if (popupPrompt != null) {
+                    PopupAskBar(
+                        host = popupPrompt.second,
+                        url = popupPrompt.first,
+                        onBlockOnce = viewModel::denyPendingPopup,
+                        onAllowOnce = viewModel::allowPendingPopup,
+                        onAlwaysBlockAll = viewModel::alwaysBlockPopups,
+                        onDismiss = viewModel::dismissPendingPopupPrompt,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
@@ -1072,6 +1099,26 @@ fun NovaBrowserApp(
                                 bottom = if (isFullscreen || !settings.showBottomBar) 16.dp else 88.dp
                             )
                     )
+                } else {
+                    pendingBackgroundAudioHost?.let { host ->
+                        BackgroundAudioAskBar(
+                            host = host,
+                            onAllowSite = { viewModel.allowBackgroundAudioForHost(host) },
+                            onAlwaysAllSites = {
+                                viewModel.setBackgroundAudioMode(com.example.data.preferences.BackgroundAudioMode.ALWAYS)
+                            },
+                            onDeny = { viewModel.denyBackgroundAudioForHost(host) },
+                            onDismiss = { viewModel.dismissBackgroundAudioPrompt(host) },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    bottom = if (isFullscreen || !settings.showBottomBar) 16.dp else 88.dp
+                                )
+                        )
+                    }
                 }
             }
             LiquidGlassFloatingToast(

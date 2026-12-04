@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.SiteNotificationRuleEntity
 import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.BrowserSettings
+import com.example.data.preferences.PopupBlockMode
 import com.example.data.preferences.SearchEngine
 import com.example.engine.BuiltInExtension
 import com.example.engine.ChromiumEngineInfo
@@ -116,6 +117,8 @@ fun SettingsScreen(
     onSetThirdPartyCookies: (Boolean) -> Unit,
     onSetJavaScript: (Boolean) -> Unit,
     onSetPopupBlocking: (Boolean) -> Unit,
+    onSetPopupBlockMode: (PopupBlockMode) -> Unit = { mode -> onSetPopupBlocking(mode != PopupBlockMode.OFF) },
+    onSetShowBlockedAlerts: (Boolean) -> Unit = {},
     onSetAllowCamera: (Boolean) -> Unit,
     onSetAllowMic: (Boolean) -> Unit,
     onSetAllowLocation: (Boolean) -> Unit,
@@ -506,12 +509,49 @@ fun SettingsScreen(
                         checked = settings.javascriptEnabled,
                         onCheckedChange = onSetJavaScript
                     )
-                    SettingsToggleRow(
-                        title = "Pop-up Blocker",
-                        subtitle = "Prevent unsolicited automatic pop-up windows",
-                        checked = settings.popupBlockingEnabled,
-                        onCheckedChange = onSetPopupBlocking
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Pop-ups & Auto Redirects",
+                        style = MaterialTheme.typography.titleSmall
                     )
+                    Text(
+                        text = when (settings.popupBlockMode) {
+                            PopupBlockMode.ASK -> "Ask before allowing unknown pop-ups"
+                            PopupBlockMode.AUTO_BLOCK -> "Auto Block silently drops ad & spam pop-ups"
+                            PopupBlockMode.OFF -> "Allow websites to open pop-up tabs"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PopupBlockMode.entries.forEach { mode ->
+                            val label = when (mode) {
+                                PopupBlockMode.ASK -> "Ask"
+                                PopupBlockMode.AUTO_BLOCK -> "Auto Block"
+                                PopupBlockMode.OFF -> "Off"
+                            }
+                            GlassPillChip(
+                                label = label,
+                                active = settings.popupBlockMode == mode,
+                                onClick = {
+                                    onSetPopupBlockMode(mode)
+                                    onSetPopupBlocking(mode != PopupBlockMode.OFF)
+                                }
+                            )
+                        }
+                    }
+                    if (settings.popupBlockMode == PopupBlockMode.AUTO_BLOCK) {
+                        SettingsToggleRow(
+                            title = "Show Blocked Pop-Up Alerts",
+                            subtitle = "Show a quiet toast each time a pop-up is blocked",
+                            checked = settings.showBlockedAlerts,
+                            onCheckedChange = onSetShowBlockedAlerts
+                        )
+                    }
                     SettingsToggleRow(
                         title = "Fingerprint Unlock (Private Vault)",
                         subtitle = if (biometricAvailable) {
@@ -754,8 +794,8 @@ fun SettingsScreen(
                                 @Suppress("DEPRECATION")
                                 context.packageManager.getPackageInfo(context.packageName, 0)
                             }
-                            pkg.versionName ?: "1.0.11"
-                        }.getOrDefault("1.0.11")
+                            pkg.versionName ?: "1.0.12"
+                        }.getOrDefault("1.0.12")
                     }
                     Text(
                         text = "Nova Browser v$installedVersion",

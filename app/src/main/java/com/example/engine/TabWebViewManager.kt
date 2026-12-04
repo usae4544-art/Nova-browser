@@ -36,9 +36,9 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.BrowserSettings
+import com.example.data.preferences.PopupBlockMode
 import com.example.vpn.OnionVpnStateHolder
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
@@ -66,6 +66,7 @@ data class TabWebEventCallbacks(
     val onBlobDownloadReady: (dataUrl: String, filename: String, mimeType: String) -> Unit = { _, _, _ -> },
     val onGoogleWebAuthChanged: (isSignedIn: Boolean, email: String?, displayName: String?) -> Unit = { _, _, _ -> },
     val onPopupBlocked: (blockedHost: String) -> Unit = {},
+    val onPopupPermissionRequested: (tabId: String, targetUrl: String, targetHost: String) -> Unit = { _, _, _ -> },
     val onMediaPlaybackChanged: (tabId: String, host: String, title: String, playing: Boolean) -> Unit = { _, _, _, _ -> }
 )
 
@@ -88,6 +89,10 @@ class TabWebViewManager(
     private val incognitoTabIds = ConcurrentHashMap.newKeySet<String>()
     private val currentPageUrls = ConcurrentHashMap<String, String>()
     private val homeAnchorIndices = ConcurrentHashMap<String, Int>()
+    private val pendingHomeAnchorTabs = ConcurrentHashMap.newKeySet<String>()
+    private val awaitingHomeCommitTabs = ConcurrentHashMap.newKeySet<String>()
+    private val sessionAllowedPopupHosts = ConcurrentHashMap.newKeySet<String>()
+    private val sessionDeniedPopupHosts = ConcurrentHashMap.newKeySet<String>()
     private val appliedSettingsCache = ConcurrentHashMap<String, Pair<BrowserSettings, Boolean>>()
     private val activeAudioTabs = ConcurrentHashMap<String, Pair<String, String>>()
     private val allowedAudioHosts = ConcurrentHashMap.newKeySet<String>()
@@ -176,6 +181,22 @@ class TabWebViewManager(
     fun hasActiveAllowedBackgroundMedia(): Boolean {
         return activeAudioTabs.any { (_, hostTitle) ->
             isBackgroundAudioAllowedForHost(hostTitle.first)
+        }
+    }
+
+    fun allowPopupHostForSession(host: String) {
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.isNotBlank()) {
+            sessionDeniedPopupHosts.remove(clean)
+            sessionAllowedPopupHosts.add(clean)
+        }
+    }
+
+    fun denyPopupHostForSession(host: String) {
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.isNotBlank()) {
+            sessionAllowedPopupHosts.remove(clean)
+            sessionDeniedPopupHosts.add(clean)
         }
     }
 
@@ -413,6 +434,9 @@ class TabWebViewManager(
 
     fun loadUrl(tabId: String, url: String) {
         currentPageUrls[tabId] = url
+        if (pendingHomeAnchorTabs.remove(tabId)) {
+            awaitingHomeCommitTabs.add(tabId)
+        }
         val privacyHeaders = mapOf(
             "DNT" to "1",
             "Sec-GPC" to "1"
@@ -428,6 +452,8 @@ class TabWebViewManager(
         val wv = synchronized(webViewLock) { webViews[tabId] } ?: return
         val historyList = wv.copyBackForwardList()
         homeAnchorIndices[tabId] = historyList.currentIndex + 1
+        pendingHomeAnchorTabs.add(tabId)
+        awaitingHomeCommitTabs.remove(tabId)
     }
 
     fun canGoBackSmart(tabId: String): Boolean {
@@ -485,6 +511,7 @@ class TabWebViewManager(
 
         val floor = (homeAnchorIndices[tabId] ?: 0).coerceAtLeast(0)
         val currentUrl = normalizeUrlForCompare(list.currentItem?.url ?: wv.url)
+        val currentTitle = list.currentItem?.title.orEmpty()
 
         for (i in (currentIndex - 1) downTo floor) {
             val item = list.getItemAtIndex(i) ?: continue
@@ -492,7 +519,7 @@ class TabWebViewManager(
             if (candidate.isBlank() || candidate.equals("about:blank", ignoreCase = true)) continue
             val normalizedCandidate = normalizeUrlForCompare(candidate)
             // Skip instant http->https or trailing-slash redirect duplicates of the current page
-            if (normalizedCandidate == currentUrl && i > floor) continue
+            if (normalizedCandidate == currentUrl && item.title.orEmpty() == currentTitle && i > floor) continue
             return i
         }
         return null
@@ -720,14 +747,9 @@ class TabWebViewManager(
                 val pageUrl = currentPageUrls[tabId]
                 val blockReason = adBlockEngine.checkShouldBlock(reqUrl, pageUrl)
                 if (blockReason != null) {
-                    return WebResourceResponse(
-                        "text/plain",
-                        "utf-8",
-                        403,
-                        "Blocked by Nova Shield",
-                        emptyMap(),
-                        ByteArrayInputStream(ByteArray(0))
-                    )
+                    // Abort subresource network load (net::ERR_FAILED) so ad probes (e.g. fetch no-cors)
+                    // reject cleanly like Brave/uBlock instead of resolving HTTP 403.
+                    return WebResourceResponse(null, null, null)
                 }
                 return super.shouldInterceptRequest(view, request)
             }
@@ -867,6 +889,12 @@ class TabWebViewManager(
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                if (awaitingHomeCommitTabs.remove(tabId) && view != null) {
+                    val idx = view.copyBackForwardList().currentIndex
+                    if (idx >= 0) {
+                        homeAnchorIndices[tabId] = idx
+                    }
+                }
                 val resolvedUrl = url ?: view?.url.orEmpty()
                 currentPageUrls[tabId] = resolvedUrl
                 callbacks?.onNavigationStateChanged(
@@ -1007,7 +1035,8 @@ class TabWebViewManager(
             ): Boolean {
                 val pageUrl = currentPageUrls[tabId]
                 val pageHost = UrlResolver.extractHost(pageUrl).removePrefix("www.")
-                if (currentSettings.popupBlockingEnabled && (isDialog || !isUserGesture)) {
+                val mode = currentSettings.popupBlockMode
+                if (mode == PopupBlockMode.AUTO_BLOCK && (isDialog || !isUserGesture)) {
                     callbacks?.onPopupBlocked?.invoke(pageHost.ifBlank { "popup" })
                     return false
                 }
@@ -1022,9 +1051,20 @@ class TabWebViewManager(
                         callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "ad popup" })
                         return false
                     }
-                    if (currentSettings.popupBlockingEnabled && !isRealLinkTap && !isSafeAuthHost(targetHost)) {
+                    val needsPromptOrBlock = !isRealLinkTap && !isSafeAuthHost(targetHost)
+                    if (needsPromptOrBlock && targetHost in sessionDeniedPopupHosts) {
                         callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "popup" })
                         return false
+                    }
+                    if (needsPromptOrBlock && targetHost !in sessionAllowedPopupHosts) {
+                        if (mode == PopupBlockMode.AUTO_BLOCK) {
+                            callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "popup" })
+                            return false
+                        }
+                        if (mode == PopupBlockMode.ASK) {
+                            callbacks?.onPopupPermissionRequested?.invoke(tabId, extraUrl, targetHost)
+                            return false
+                        }
                     }
                     callbacks?.onOpenNewTabUrl(extraUrl, isIncognito)
                     return true
@@ -1044,15 +1084,19 @@ class TabWebViewManager(
                                     val targetHost = UrlResolver.extractHost(target).removePrefix("www.")
                                     val blockedAsAd = currentSettings.adBlockEnabled &&
                                         adBlockEngine.checkShouldBlock(target, pageUrl) != null
-                                    val blockedAsPopunder = currentSettings.popupBlockingEnabled &&
-                                        !isRealLinkTap &&
-                                        pageHost.isNotBlank() &&
-                                        !AdBlockEngine.isSameSite(targetHost, pageHost) &&
-                                        !isSafeAuthHost(targetHost)
-                                    if (blockedAsAd || blockedAsPopunder) {
-                                        callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "popunder" })
-                                    } else {
-                                        callbacks?.onOpenNewTabUrl(target, isIncognito)
+                                    val isSuspicious = !isRealLinkTap &&
+                                        !isSafeAuthHost(targetHost) &&
+                                        ((isDialog || !isUserGesture) ||
+                                            (pageHost.isNotBlank() && !AdBlockEngine.isSameSite(targetHost, pageHost)))
+                                    when {
+                                        blockedAsAd -> callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "popunder" })
+                                        isSuspicious && targetHost in sessionDeniedPopupHosts ->
+                                            callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "popunder" })
+                                        isSuspicious && targetHost !in sessionAllowedPopupHosts && mode == PopupBlockMode.AUTO_BLOCK ->
+                                            callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "popunder" })
+                                        isSuspicious && targetHost !in sessionAllowedPopupHosts && mode == PopupBlockMode.ASK ->
+                                            callbacks?.onPopupPermissionRequested?.invoke(tabId, target, targetHost)
+                                        else -> callbacks?.onOpenNewTabUrl(target, isIncognito)
                                     }
                                     childView?.let { wv ->
                                         wv.post { destroyWebViewSafely(wv, clearData = isIncognito) }
@@ -1092,7 +1136,7 @@ class TabWebViewManager(
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = false
             setSupportMultipleWindows(true)
-            javaScriptCanOpenWindowsAutomatically = !settings.popupBlockingEnabled
+            javaScriptCanOpenWindowsAutomatically = settings.popupBlockMode != PopupBlockMode.AUTO_BLOCK
             textZoom = settings.textZoomPercent
             mixedContentMode = if (settings.httpsOnlyMode) {
                 WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -1567,8 +1611,10 @@ class TabWebViewManager(
     }
 
     private fun injectFloatingGlassSafeInsets(webView: WebView) {
-        val topPadCss = if (currentSettings.showTopBar) "54px" else "0px"
-        val scrollPadTopCss = if (currentSettings.showTopBar) "58px" else "8px"
+        // TopLiquidOmnibox sits in a dedicated steady 56dp inset above the WebView container,
+        // so pages do not need extra top body padding (which breaks fixed headers like YouTube).
+        val topPadCss = "0px"
+        val scrollPadTopCss = if (currentSettings.showTopBar) "12px" else "8px"
         val bottomPadCss = if (currentSettings.showBottomBar) "84px" else "0px"
         val js = """
             (function() {

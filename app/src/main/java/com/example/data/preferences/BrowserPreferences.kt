@@ -23,6 +23,12 @@ enum class BackgroundAudioMode(val label: String) {
     NEVER("Off")
 }
 
+enum class PopupBlockMode(val label: String) {
+    ASK("Ask"),
+    AUTO_BLOCK("Always Block"),
+    OFF("Off")
+}
+
 enum class SearchEngine(
     val displayName: String,
     val searchUrlTemplate: String,
@@ -69,6 +75,8 @@ data class BrowserSettings(
     val downloadTreeUri: String = "",
     val adsDisabledForever: Boolean = false,
     val backgroundAudioMode: BackgroundAudioMode = BackgroundAudioMode.ASK,
+    val popupBlockMode: PopupBlockMode = PopupBlockMode.AUTO_BLOCK,
+    val showBlockedAlerts: Boolean = false,
     val enabledBuiltInExtensionsRaw: String = NovaExtensionEngine.defaultBuiltInIdsJoined(),
     val userExtensionsJson: String = "[]"
 ) {
@@ -115,6 +123,8 @@ class BrowserPreferences(private val context: Context) {
         val DOWNLOAD_TREE_URI = stringPreferencesKey("download_tree_uri")
         val ADS_DISABLED_FOREVER = booleanPreferencesKey("ads_disabled_forever")
         val BACKGROUND_AUDIO_MODE = stringPreferencesKey("background_audio_mode")
+        val POPUP_BLOCK_MODE = stringPreferencesKey("popup_block_mode")
+        val SHOW_BLOCKED_ALERTS = booleanPreferencesKey("show_blocked_alerts")
         val BUILTIN_EXTENSIONS = stringPreferencesKey("builtin_extensions")
         val USER_EXTENSIONS_JSON = stringPreferencesKey("user_extensions_json")
     }
@@ -160,6 +170,10 @@ class BrowserPreferences(private val context: Context) {
             backgroundAudioMode = prefs[Keys.BACKGROUND_AUDIO_MODE]?.let {
                 runCatching { BackgroundAudioMode.valueOf(it) }.getOrNull()
             } ?: BackgroundAudioMode.ASK,
+            popupBlockMode = prefs[Keys.POPUP_BLOCK_MODE]?.let {
+                runCatching { PopupBlockMode.valueOf(it) }.getOrNull()
+            } ?: if (prefs[Keys.POPUP_BLOCKING] == false) PopupBlockMode.OFF else PopupBlockMode.AUTO_BLOCK,
+            showBlockedAlerts = prefs[Keys.SHOW_BLOCKED_ALERTS] ?: false,
             enabledBuiltInExtensionsRaw = prefs[Keys.BUILTIN_EXTENSIONS]
                 ?: NovaExtensionEngine.defaultBuiltInIdsJoined(),
             userExtensionsJson = prefs[Keys.USER_EXTENSIONS_JSON] ?: "[]"
@@ -203,7 +217,21 @@ class BrowserPreferences(private val context: Context) {
     }
 
     suspend fun setPopupBlockingEnabled(enabled: Boolean) {
-        context.novaDataStore.edit { it[Keys.POPUP_BLOCKING] = enabled }
+        context.novaDataStore.edit {
+            it[Keys.POPUP_BLOCKING] = enabled
+            it[Keys.POPUP_BLOCK_MODE] = if (enabled) PopupBlockMode.AUTO_BLOCK.name else PopupBlockMode.OFF.name
+        }
+    }
+
+    suspend fun setPopupBlockMode(mode: PopupBlockMode) {
+        context.novaDataStore.edit {
+            it[Keys.POPUP_BLOCK_MODE] = mode.name
+            it[Keys.POPUP_BLOCKING] = mode != PopupBlockMode.OFF
+        }
+    }
+
+    suspend fun setShowBlockedAlerts(show: Boolean) {
+        context.novaDataStore.edit { it[Keys.SHOW_BLOCKED_ALERTS] = show }
     }
 
     suspend fun setAutoDarkWebsites(enabled: Boolean) {

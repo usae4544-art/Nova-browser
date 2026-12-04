@@ -9,6 +9,8 @@ import com.example.data.local.NovaDatabase
 import com.example.data.local.ReviewEntity
 import com.example.data.local.UserAccountEntity
 import com.example.data.preferences.BackgroundAudioMode
+import com.example.data.preferences.BrowserSettings
+import com.example.data.preferences.PopupBlockMode
 import com.example.data.preferences.SearchEngine
 import com.example.downloads.NovaDownloadManager
 import com.example.engine.AdBlockEngine
@@ -436,6 +438,7 @@ class NovaBrowserUnitTest {
         assertFalse(controller.hasActiveEffects)
 
         assertEquals("b", extractInsertedCharacter("a", TextFieldValue("ab", TextRange(2))))
+        assertEquals("g", extractInsertedCharacter("https://google.com", TextFieldValue("g", TextRange(1))))
         assertNull(extractInsertedCharacter("a", TextFieldValue("a ", TextRange(2))))
         assertNull(extractInsertedCharacter("ab", TextFieldValue("a", TextRange(1))))
 
@@ -720,11 +723,14 @@ class NovaBrowserUnitTest {
         assertEquals(parsed.name, decoded[0].name)
         assertEquals(parsed.matchPatterns, decoded[0].matchPatterns)
 
-        // Built-in extension bitset & BackgroundAudioMode enums
+        // Built-in extension bitset, BackgroundAudioMode & PopupBlockMode defaults
         val defaultBuiltIns = NovaExtensionEngine.decodeEnabledBuiltIns(NovaExtensionEngine.defaultBuiltInIdsJoined())
         assertTrue(BuiltInExtension.YOUTUBE_PRO_ENHANCER in defaultBuiltIns)
         assertTrue(BuiltInExtension.COOKIE_BANNER_DISMISS in defaultBuiltIns)
         assertEquals(3, BackgroundAudioMode.entries.size)
+        assertEquals(3, PopupBlockMode.entries.size)
+        assertEquals(PopupBlockMode.AUTO_BLOCK, BrowserSettings().popupBlockMode)
+        assertFalse(BrowserSettings().showBlockedAlerts)
 
         // Tracking query param cleaner strips utm/fbclid while preserving video id & fragment
         val dirtyUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&utm_source=share&fbclid=12345#t=10s"

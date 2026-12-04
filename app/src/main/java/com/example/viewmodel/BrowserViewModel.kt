@@ -20,6 +20,7 @@ import com.example.data.local.UserAccountEntity
 import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.BrowserPreferences
 import com.example.data.preferences.BrowserSettings
+import com.example.data.preferences.PopupBlockMode
 import com.example.data.preferences.SearchEngine
 import com.example.data.repository.BrowserRepository
 import com.example.downloads.NovaDownloadManager
@@ -311,6 +312,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private val _pendingBackgroundAudioHost = MutableStateFlow<String?>(null)
     val pendingBackgroundAudioHost: StateFlow<String?> = _pendingBackgroundAudioHost.asStateFlow()
+
+    // (targetUrl, targetHost) waiting for user Allow/Block in PopupBlockMode.ASK
+    private val _pendingPopupPermission = MutableStateFlow<Pair<String, String>?>(null)
+    val pendingPopupPermission: StateFlow<Pair<String, String>?> = _pendingPopupPermission.asStateFlow()
 
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
@@ -655,10 +660,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     }
                 },
                 onPopupBlocked = { blockedHost ->
-                    val now = System.currentTimeMillis()
-                    if (now - lastPopupToastMs > 1500L) {
-                        lastPopupToastMs = now
-                        emitMessage("Blocked popup ($blockedHost)")
+                    if (settings.value.showBlockedAlerts) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastPopupToastMs > 1500L) {
+                            lastPopupToastMs = now
+                            emitMessage("Blocked popup ($blockedHost)")
+                        }
+                    }
+                },
+                onPopupPermissionRequested = { _, targetUrl, targetHost ->
+                    if (_pendingPopupPermission.value == null) {
+                        val hostLabel = targetHost.ifBlank { UrlResolver.extractHost(targetUrl).removePrefix("www.") }
+                        _pendingPopupPermission.value = targetUrl to hostLabel
                     }
                 },
                 onMediaPlaybackChanged = { _, host, _, playing ->
@@ -891,19 +904,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun switchToTabRespectingLock(targetId: String) {
-        val target = _tabs.value.firstOrNull { it.id == targetId } ?: return
-        if (target.isIncognito && !_incognitoUnlocked.value) {
-            setTabsAndActive(newActiveId = targetId)
-            _isIncognitoVaultLocked.value = true
-            requireIncognitoAuth(IncognitoVaultPurpose.UNLOCK_INCOGNITO_TABS, pendingTabId = targetId)
-            return
-        }
-        setTabsAndActive(newActiveId = targetId)
-        if (!target.isIncognito) {
-            lockIncognitoVault(lockOverlayIfActive = false)
-        } else {
-            _isIncognitoVaultLocked.value = false
-        }
+        switchToTabRespectingLock(targetId, updatedTabs = null)
     }
 
     fun goBack() {
@@ -1887,8 +1888,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 @Suppress("DEPRECATION")
                 ctx.packageManager.getPackageInfo(ctx.packageName, 0)
             }
-            info.versionName ?: "1.0.11"
-        }.getOrDefault("1.0.11")
+            info.versionName ?: "1.0.12"
+        }.getOrDefault("1.0.12")
     }
 
     fun checkForAppUpdates(silent: Boolean = false) {
@@ -1987,6 +1988,49 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setThirdPartyCookiesEnabled(enabled: Boolean) = viewModelScope.launch { repository.setThirdPartyCookiesEnabled(enabled) }
     fun setJavaScriptEnabled(enabled: Boolean) = viewModelScope.launch { repository.setJavaScriptEnabled(enabled) }
     fun setPopupBlockingEnabled(enabled: Boolean) = viewModelScope.launch { repository.setPopupBlockingEnabled(enabled) }
+    fun setPopupBlockMode(mode: PopupBlockMode) = viewModelScope.launch {
+        repository.setPopupBlockMode(mode)
+        _pendingPopupPermission.value = null
+        val label = when (mode) {
+            PopupBlockMode.ASK -> "Pop-ups set to Ask first"
+            PopupBlockMode.AUTO_BLOCK -> "Pop-ups set to Auto Block"
+            PopupBlockMode.OFF -> "Pop-up blocker turned Off"
+        }
+        emitMessage(label)
+    }
+    fun setShowBlockedAlerts(show: Boolean) = viewModelScope.launch { repository.setShowBlockedAlerts(show) }
+
+    fun allowPendingPopup() {
+        val pending = _pendingPopupPermission.value ?: return
+        _pendingPopupPermission.value = null
+        val (targetUrl, host) = pending
+        webViewManager.allowPopupHostForSession(host)
+        openNewTab(
+            isIncognito = activeTab.value.isIncognito,
+            initialUrl = targetUrl,
+            parentTabId = activeTab.value.id
+        )
+    }
+
+    fun denyPendingPopup() {
+        val pending = _pendingPopupPermission.value ?: return
+        _pendingPopupPermission.value = null
+        webViewManager.denyPopupHostForSession(pending.second)
+    }
+
+    fun alwaysBlockPopups() {
+        _pendingPopupPermission.value = null
+        setPopupBlockMode(PopupBlockMode.AUTO_BLOCK)
+    }
+
+    fun dismissPendingPopupPrompt() {
+        _pendingPopupPermission.value = null
+    }
+
+    fun hasActiveBackgroundMedia(): Boolean {
+        return settings.value.backgroundAudioMode != BackgroundAudioMode.NEVER &&
+            webViewManager.hasActiveAllowedBackgroundMedia()
+    }
     fun setAutoDarkWebsites(enabled: Boolean) = viewModelScope.launch { repository.setAutoDarkWebsites(enabled) }
     fun setShowTopBar(enabled: Boolean) = viewModelScope.launch {
         repository.setShowTopBar(enabled)
