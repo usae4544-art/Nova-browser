@@ -6,12 +6,19 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,19 +28,28 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
@@ -59,6 +75,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -75,13 +92,21 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.local.SiteNotificationRuleEntity
 import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.BrowserSettings
@@ -94,6 +119,8 @@ import com.example.ui.components.BrowserBarLayoutPreview
 import com.example.ui.components.GlassIconButton
 import com.example.ui.components.GlassPillChip
 import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.NovaWallpaperBackground
+import com.example.ui.components.consumeAllTouches
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.LocalNovaGlassColors
@@ -159,6 +186,8 @@ fun SettingsScreen(
     var showPinSetupDialog by remember { mutableStateOf(false) }
     var showExtensionUrlDialog by remember { mutableStateOf(false) }
     var showCustomExtensionDialog by remember { mutableStateOf(false) }
+    var showSearchBar by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var canInstallUnknownApps by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -212,21 +241,166 @@ fun SettingsScreen(
         }
     }
 
-    GlassOverlayScaffold(
-        title = "Settings",
-        isIncognito = isIncognito,
-        onBack = onBack
-    ) {
+    val glass = LocalNovaGlassColors.current
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val queryNorm = searchQuery.trim().lowercase()
+    fun matches(vararg keywords: String): Boolean =
+        queryNorm.isEmpty() || keywords.any { it.contains(queryNorm) }
+
+    val primaryAccent = if (isIncognito) glass.accentStart else glass.accentEnd
+    val secondaryAccent = if (isIncognito) glass.accentEnd else glass.accentStart
+
+    BackHandler(onBack = {
+        if (showSearchBar && searchQuery.isNotEmpty()) {
+            searchQuery = ""
+        } else if (showSearchBar) {
+            showSearchBar = false
+        } else {
+            onBack()
+        }
+    })
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        NovaWallpaperBackground(isIncognito = isIncognito)
+        Box(modifier = Modifier.matchParentSize().consumeAllTouches())
+
+        // Seamless edge-to-edge scrolling — zero hard top/bottom divider cuts
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = statusTop + 62.dp,
+                bottom = navBottom + 36.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
+            // Bold scrolling header (seamless, no cut bar)
+            item(key = "settings_header") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = if (isIncognito) "Private Settings" else "Settings",
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.6).sp
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(start = 2.dp, bottom = 12.dp)
+                    )
+
+                    AnimatedVisibility(
+                        visible = showSearchBar,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(glass.glassSurface)
+                                .border(0.9.dp, glass.glassBorderTop, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp, vertical = 11.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = secondaryAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search settings...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    cursorBrush = SolidColor(primaryAccent),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (searchQuery.isNotEmpty()) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear search",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clickable { searchQuery = "" }
+                                )
+                            }
+                        }
+                    }
+
+                    // 3-Card Quick Stat Strip (#2 Metallic Graphite / Brushed Silver)
+                    val vpnConnected = vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN
+                    val vpnError = vpnState.status == VpnConnectionStatus.ERROR
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp)
+                    ) {
+                        QuickStatCard(
+                            icon = Icons.Rounded.Shield,
+                            label = "Shield",
+                            value = if (settings.adBlockEnabled) "ON" else "OFF",
+                            accent = primaryAccent,
+                            highlighted = settings.adBlockEnabled,
+                            onClick = { onSetAdBlock(!settings.adBlockEnabled) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickStatCard(
+                            icon = Icons.Rounded.VpnLock,
+                            label = "VPN",
+                            value = when {
+                                vpnConnected -> "ON"
+                                vpnError -> "ERR"
+                                else -> "OFF"
+                            },
+                            accent = if (vpnError) CoralDanger else secondaryAccent,
+                            highlighted = vpnConnected || vpnError,
+                            onClick = onOpenVpnSettings,
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickStatCard(
+                            icon = Icons.Rounded.Search,
+                            label = "${settings.textZoomPercent}%",
+                            value = "Zoom",
+                            accent = secondaryAccent,
+                            highlighted = true,
+                            onClick = {
+                                val nextZoom = when {
+                                    settings.textZoomPercent < 110 -> 125
+                                    settings.textZoomPercent < 140 -> 150
+                                    else -> 100
+                                }
+                                onSetTextZoom(nextZoom)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
             // 1. Appearance
-            item {
+            if (matches("appearance", "theme", "dark", "light", "system", "top bar", "bottom", "dock", "layout", "zoom", "text", "size", "homepage", "url")) item {
                 SettingsSectionCard(
                     title = "Appearance",
-                    icon = Icons.Rounded.Palette
+                    icon = Icons.Rounded.Palette,
+                    accent = primaryAccent
                 ) {
                     Text(
                         text = "Appearance Theme",
@@ -295,7 +469,12 @@ fun SettingsScreen(
                         value = settings.textZoomPercent.toFloat(),
                         onValueChange = { onSetTextZoom((it / 5f).roundToInt() * 5) },
                         valueRange = 75f..200f,
-                        steps = 24
+                        steps = 24,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = primaryAccent,
+                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -319,10 +498,11 @@ fun SettingsScreen(
             }
 
             // 2. Background Audio (YouTube & All Websites)
-            item {
+            if (matches("background", "audio", "sound", "youtube", "music", "media", "screen off")) item {
                 SettingsSectionCard(
                     title = "Background Sound (YouTube & Sites)",
-                    icon = Icons.Rounded.Headphones
+                    icon = Icons.Rounded.Headphones,
+                    accent = primaryAccent
                 ) {
                     Text(
                         text = "Keep audio playing when switching tabs or minimizing app",
@@ -366,12 +546,13 @@ fun SettingsScreen(
             }
 
             // 3. Extensions & Userscripts (.user.js)
-            item {
+            if (matches("extension", "userscript", "script", "addon", "add-on", "css", "js", "tampermonkey")) item {
                 val enabledBuiltIns = settings.enabledBuiltInExtensions
                 val userExtensions = settings.userExtensions
                 SettingsSectionCard(
                     title = "Extensions & Userscripts",
-                    icon = Icons.Rounded.Extension
+                    icon = Icons.Rounded.Extension,
+                    accent = secondaryAccent
                 ) {
                     Text(
                         text = "Built-in Browser Extensions",
@@ -478,10 +659,11 @@ fun SettingsScreen(
             }
 
             // 4. Search Engine
-            item {
+            if (matches("search", "engine", "google", "bing", "duckduckgo", "brave", "yahoo")) item {
                 SettingsSectionCard(
                     title = "Search Engine",
-                    icon = Icons.Rounded.Search
+                    icon = Icons.Rounded.Search,
+                    accent = secondaryAccent
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SearchEngine.entries.chunked(3).forEach { row ->
@@ -500,11 +682,12 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Privacy & Security
-            item {
+            // 5. Privacy & Security
+            if (matches("privacy", "security", "https", "cookie", "javascript", "popup", "pop-up", "redirect", "fingerprint", "biometric", "pin", "vault", "incognito", "private")) item {
                 SettingsSectionCard(
                     title = "Privacy & Security",
-                    icon = Icons.Rounded.Security
+                    icon = Icons.Rounded.Security,
+                    accent = primaryAccent
                 ) {
                     SettingsToggleRow(
                         title = "HTTPS-Only Upgrade",
@@ -611,11 +794,12 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Ad Blocker, VPN & Downloads Links
-            item {
+            // 6. Ad Blocker, VPN & Downloads Links
+            if (matches("shield", "ad", "tracker", "block", "vpn", "download", "apk", "unknown", "install")) item {
                 SettingsSectionCard(
                     title = "Shield, VPN & Downloads",
-                    icon = Icons.Rounded.Shield
+                    icon = Icons.Rounded.Shield,
+                    accent = secondaryAccent
                 ) {
                     SettingsToggleRow(
                         title = "Nova Ad & Tracker Blocker",
@@ -674,11 +858,12 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. Website Permissions & Notifications
-            item {
+            // 7. Website Permissions & Notifications
+            if (matches("permission", "camera", "mic", "microphone", "location", "notification", "sound", "chime", "alert")) item {
                 SettingsSectionCard(
                     title = "Website Permissions & Notifications",
-                    icon = Icons.Rounded.Notifications
+                    icon = Icons.Rounded.Notifications,
+                    accent = primaryAccent
                 ) {
                     SettingsToggleRow(
                         title = "Camera Access Prompt",
@@ -780,11 +965,12 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. Default Browser & About NOVA
-            item {
+            // 8. Default Browser & About NOVA
+            if (matches("default", "browser", "about", "version", "update", "github", "chromium", "engine", "nova")) item {
                 SettingsSectionCard(
                     title = "Default Browser & About",
-                    icon = Icons.Rounded.Info
+                    icon = Icons.Rounded.Info,
+                    accent = secondaryAccent
                 ) {
                     SettingsNavRow(
                         icon = Icons.Rounded.Language,
@@ -824,8 +1010,8 @@ fun SettingsScreen(
                                 @Suppress("DEPRECATION")
                                 context.packageManager.getPackageInfo(context.packageName, 0)
                             }
-                            pkg.versionName ?: "1.0.16"
-                        }.getOrDefault("1.0.16")
+                            pkg.versionName ?: "1.0.17"
+                        }.getOrDefault("1.0.17")
                     }
                     Text(
                         text = "Nova Browser v$installedVersion",
@@ -851,6 +1037,87 @@ fun SettingsScreen(
                         onClick = onCheckForUpdates
                     )
                 }
+            }
+        }
+
+        // Whisper-soft top status-bar fade (zero harsh cut line!)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(statusTop + 26.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.background.copy(alpha = 0.94f),
+                            MaterialTheme.colorScheme.background.copy(alpha = 0.65f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
+
+        // Floating circular Back & Search buttons
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .shadow(
+                        elevation = if (glass.isDark) 0.dp else 3.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = 0.08f),
+                        spotColor = Color.Black.copy(alpha = 0.10f)
+                    )
+                    .clip(CircleShape)
+                    .background(glass.glassSurface)
+                    .border(0.9.dp, glass.glassBorderTop, CircleShape)
+                    .clickable(onClick = onBack)
+                    .testTag("overlay_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.cd_back),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .shadow(
+                        elevation = if (glass.isDark) 0.dp else 3.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = 0.08f),
+                        spotColor = Color.Black.copy(alpha = 0.10f)
+                    )
+                    .clip(CircleShape)
+                    .background(if (showSearchBar) glass.chipActiveBg else glass.glassSurface)
+                    .border(
+                        width = 0.9.dp,
+                        color = if (showSearchBar) secondaryAccent.copy(alpha = 0.55f) else glass.glassBorderTop,
+                        shape = CircleShape
+                    )
+                    .clickable {
+                        showSearchBar = !showSearchBar
+                        if (!showSearchBar) searchQuery = ""
+                    }
+            ) {
+                Icon(
+                    imageVector = if (showSearchBar) Icons.Rounded.Close else Icons.Rounded.Search,
+                    contentDescription = if (showSearchBar) "Close search" else "Search settings",
+                    tint = if (showSearchBar) secondaryAccent else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
@@ -1029,17 +1296,75 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun QuickStatCard(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    accent: Color,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalNovaGlassColors.current
+    val shape = RoundedCornerShape(16.dp)
+    val borderColor = if (highlighted) {
+        accent.copy(alpha = if (glass.isDark) 0.58f else 0.48f)
+    } else {
+        glass.glassBorderTop
+    }
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = if (glass.isDark) 0.dp else 2.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.05f),
+                spotColor = Color.Black.copy(alpha = 0.07f)
+            )
+            .clip(shape)
+            .background(glass.glassSurface)
+            .border(0.95.dp, borderColor, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (highlighted) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (highlighted) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 private fun SettingsSectionCard(
     title: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
+    accent: Color? = null,
     content: @Composable () -> Unit
 ) {
     val glass = LocalNovaGlassColors.current
+    val resolvedAccent = accent ?: glass.accentStart
     LiquidGlassSurface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         accentBorder = false,
-        elevation = 0.dp,
+        elevation = if (glass.isDark) 0.dp else 2.dp,
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize(
@@ -1054,27 +1379,32 @@ private fun SettingsSectionCard(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(glass.chipActiveBg)
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(resolvedAccent.copy(alpha = if (glass.isDark) 0.14f else 0.11f))
+                        .border(
+                            width = 0.85.dp,
+                            color = resolvedAccent.copy(alpha = if (glass.isDark) 0.42f else 0.34f),
+                            shape = RoundedCornerShape(11.dp)
+                        )
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = glass.accentStart,
+                        tint = resolvedAccent,
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
             HorizontalDivider(
-                thickness = 0.75.dp,
-                color = glass.glassBorderTop.copy(alpha = 0.75f),
+                thickness = 0.7.dp,
+                color = glass.glassBorderTop.copy(alpha = 0.65f),
                 modifier = Modifier.padding(vertical = 12.dp)
             )
             content()

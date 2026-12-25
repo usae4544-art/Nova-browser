@@ -47,37 +47,37 @@ data class NovaGlassColors(
 
 val LocalNovaGlassColors = compositionLocalOf {
     NovaGlassColors(
-        glassSurface = Color(0xFF14171C),
-        glassSurfaceStrong = Color(0xFF1A1E25),
-        glassBorderTop = Color(0xFF262B34),
-        glassBorderBottom = Color(0xFF222730),
+        glassSurface = Color(0xFF161920),
+        glassSurfaceStrong = Color(0xFF1C2029),
+        glassBorderTop = Color(0xFF2B3240),
+        glassBorderBottom = Color(0xFF232833),
         accentStart = ElectricCyan,
         accentEnd = LuminousViolet,
-        glowColor = Color(0x14000000),
-        chipActiveBg = Color(0x244F8EF7),
+        glowColor = Color(0x18000000),
+        chipActiveBg = Color(0x2138BDF8),
         isDark = true,
         isIncognito = false
     )
 }
 
 private val NovaDarkColorScheme = darkColorScheme(
-    primary = ElectricCyan,
+    primary = PlasmaBlue,
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF1B2B48),
+    primaryContainer = Color(0xFF182A47),
     onPrimaryContainer = Color(0xFFDBEAFE),
     secondary = LuminousViolet,
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFF252445),
-    onSecondaryContainer = Color(0xFFE0E7FF),
-    tertiary = AuroraMagenta,
-    onTertiary = Color(0xFFFFFFFF),
+    onSecondary = Color(0xFF171104),
+    secondaryContainer = Color(0xFF2E2211),
+    onSecondaryContainer = Color(0xFFFEF3C7),
+    tertiary = ElectricCyan,
+    onTertiary = Color(0xFF041926),
     background = DeepCosmicBg,
     onBackground = TextPrimaryDark,
     surface = DeepCosmicSurface,
     onSurface = TextPrimaryDark,
     surfaceVariant = DeepCosmicElevated,
     onSurfaceVariant = TextSecondaryDark,
-    outline = Color(0xFF2E3440),
+    outline = Color(0xFF2E3543),
     error = CoralDanger,
     onError = Color(0xFFFFFFFF)
 )
@@ -111,8 +111,8 @@ private val NovaLightColorScheme = lightColorScheme(
     onPrimaryContainer = Color(0xFF1E3A8A),
     secondary = FrostSecondary,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFEFF6FF),
-    onSecondaryContainer = Color(0xFF1E40AF),
+    secondaryContainer = Color(0xFFFEF3C7),
+    onSecondaryContainer = Color(0xFF78350F),
     tertiary = FrostTertiary,
     onTertiary = Color.White,
     background = FrostLightBg,
@@ -121,7 +121,7 @@ private val NovaLightColorScheme = lightColorScheme(
     onSurface = FrostOnBg,
     surfaceVariant = FrostLightElevated,
     onSurfaceVariant = FrostOnSurfaceVariant,
-    outline = Color(0xFFD1D5DB),
+    outline = Color(0xFFDCE2EC),
     error = Color(0xFFDC2626),
     onError = Color.White
 )
@@ -180,25 +180,25 @@ fun NovaBrowserTheme(
         )
         useDark -> NovaGlassColors(
             glassSurface = DeepCosmicSurface,
-            glassSurfaceStrong = Color(0xFF1A1E25),
-            glassBorderTop = Color(0xFF262B34),
-            glassBorderBottom = Color(0xFF222730),
+            glassSurfaceStrong = Color(0xFF1C2029),
+            glassBorderTop = Color(0xFF2B3240),
+            glassBorderBottom = Color(0xFF232833),
             accentStart = ElectricCyan,
             accentEnd = LuminousViolet,
-            glowColor = Color(0x14000000),
-            chipActiveBg = Color(0x244F8EF7),
+            glowColor = Color(0x18000000),
+            chipActiveBg = Color(0x2138BDF8),
             isDark = true,
             isIncognito = false
         )
         else -> NovaGlassColors(
             glassSurface = FrostLightSurface,
             glassSurfaceStrong = FrostLightSurface,
-            glassBorderTop = Color(0xFFE5E7EB),
-            glassBorderBottom = Color(0xFFDDE2E9),
+            glassBorderTop = Color(0xFFDCE2EC),
+            glassBorderBottom = Color(0xFFE5E9F0),
             accentStart = FrostPrimary,
-            accentEnd = FrostTertiary,
-            glowColor = Color(0x0D0F172A),
-            chipActiveBg = Color(0x1A2563EB),
+            accentEnd = FrostSecondary,
+            glowColor = Color(0x0E0F172A),
+            chipActiveBg = Color(0x172563EB),
             isDark = false,
             isIncognito = false
         )

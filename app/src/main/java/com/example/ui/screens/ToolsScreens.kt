@@ -118,7 +118,7 @@ fun GlassOverlayScaffold(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
+                    .background(MaterialTheme.colorScheme.background)
                     .statusBarsPadding()
             ) {
                 Row(
@@ -147,7 +147,6 @@ fun GlassOverlayScaffold(
                     trailingActions()
                 }
             }
-            HorizontalDivider(thickness = 0.75.dp, color = glass.glassBorderTop)
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -155,6 +154,20 @@ fun GlassOverlayScaffold(
                     .navigationBarsPadding()
             ) {
                 content()
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
             }
         }
     }

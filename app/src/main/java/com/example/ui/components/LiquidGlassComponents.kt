@@ -194,6 +194,18 @@ fun LiquidGlassSurface(
             )
             .clip(shape)
             .background(fillColor)
+            .drawWithCache {
+                val topRimColor = if (glass.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.90f)
+                onDrawWithContent {
+                    drawContent()
+                    drawLine(
+                        color = topRimColor,
+                        start = Offset(x = size.width * 0.08f, y = 1f),
+                        end = Offset(x = size.width * 0.92f, y = 1f),
+                        strokeWidth = 1.4f
+                    )
+                }
+            }
             .border(
                 width = 0.85.dp,
                 color = borderColor,
