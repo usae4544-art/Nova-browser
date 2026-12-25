@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -96,6 +97,8 @@ import com.example.data.local.ShortcutEntity
 import com.example.data.preferences.SearchEngine
 import com.example.engine.AdBlockStats
 import com.example.engine.ChromiumEngineInfo
+import com.example.ui.components.GlassPillChip
+import com.example.ui.components.LiquidEdgeBlurLazyRow
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.LocalSakugaVfx
 import com.example.ui.components.NovaHomeAdController
@@ -182,8 +185,6 @@ fun NovaHomeScreen(
                 .widthIn(max = 680.dp)
                 .verticalScroll(scrollState)
                 .padding(
-                    start = 18.dp,
-                    end = 18.dp,
                     top = topContentPadding + 8.dp,
                     bottom = bottomContentPadding + 28.dp
                 )
@@ -191,6 +192,12 @@ fun NovaHomeScreen(
                     animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
                 )
         ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+            ) {
             // ─── 1. Minimal Top Utility Bar (Shield · Reviews · Account) ───
             var shieldPillCenter by remember { mutableStateOf(Offset.Zero) }
             var reviewsPillCenter by remember { mutableStateOf(Offset.Zero) }
@@ -593,106 +600,106 @@ fun NovaHomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(26.dp))
+            }
 
-            // ─── 5. Clean Symmetric 4-Column Quick Tools (Zero Side Clipping!) ───
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // ─── 5. Sliding Horizontal Quick Action Chips (Soft Edge Fade) ───
             val vpnChipActive = onionVpnState.isConnected ||
                 vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN
             val vpnChipLabel = when {
                 onionVpnState.status == OnionVpnStatus.CONNECTED ->
-                    "${onionVpnState.selectedCountryFlag} ${onionVpnState.selectedCountryCode}"
-                onionVpnState.isBusy -> "Connecting"
-                vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN -> "VPN On"
+                    "${onionVpnState.selectedCountryFlag} VPN ${onionVpnState.selectedCountryCode}"
+                onionVpnState.isBusy ->
+                    "${onionVpnState.selectedCountryFlag} Connecting..."
+                vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN ->
+                    "VPN TUN On"
                 else -> "VPN"
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            LiquidEdgeBlurLazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp),
+                edgeFadeWidth = 36.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                QuickToolCard(
-                    icon = Icons.Rounded.PrivacyTip,
-                    label = "Incognito",
-                    accent = IncognitoAccent,
-                    active = isIncognito,
-                    onClick = onOpenIncognitoTab,
-                    testTagName = "chip_incognito",
-                    modifier = Modifier.weight(1f)
-                )
-                QuickToolCard(
-                    icon = Icons.Rounded.VpnLock,
-                    label = vpnChipLabel,
-                    accent = secondaryAccent,
-                    active = vpnChipActive,
-                    onClick = onOpenVpn,
-                    testTagName = "chip_vpn",
-                    modifier = Modifier.weight(1f)
-                )
-                QuickToolCard(
-                    icon = Icons.Rounded.Shield,
-                    label = "Ad Shield",
-                    accent = MintSecure,
-                    active = adBlockEnabled,
-                    onClick = onOpenAdBlock,
-                    testTagName = "chip_adblock",
-                    modifier = Modifier.weight(1f)
-                )
-                QuickToolCard(
-                    icon = Icons.Rounded.Download,
-                    label = "Downloads",
-                    accent = primaryAccent,
-                    active = false,
-                    onClick = onOpenDownloads,
-                    testTagName = "chip_downloads",
-                    modifier = Modifier.weight(1f)
-                )
+                item {
+                    GlassPillChip(
+                        label = "Incognito",
+                        icon = Icons.Rounded.PrivacyTip,
+                        active = isIncognito,
+                        onClick = onOpenIncognitoTab,
+                        testTagName = "chip_incognito"
+                    )
+                }
+                item {
+                    GlassPillChip(
+                        label = vpnChipLabel,
+                        icon = Icons.Rounded.VpnLock,
+                        active = vpnChipActive,
+                        onClick = onOpenVpn,
+                        testTagName = "chip_vpn"
+                    )
+                }
+                item {
+                    GlassPillChip(
+                        label = "Ad Shield",
+                        icon = Icons.Rounded.Shield,
+                        active = adBlockEnabled,
+                        onClick = onOpenAdBlock,
+                        testTagName = "chip_adblock"
+                    )
+                }
+                item {
+                    GlassPillChip(
+                        label = "Downloads",
+                        icon = Icons.Rounded.Download,
+                        onClick = onOpenDownloads,
+                        testTagName = "chip_downloads"
+                    )
+                }
+                item {
+                    GlassPillChip(
+                        label = "Bookmarks",
+                        icon = Icons.Rounded.Bookmarks,
+                        onClick = onOpenBookmarks,
+                        testTagName = "chip_bookmarks"
+                    )
+                }
+                item {
+                    GlassPillChip(
+                        label = "History",
+                        icon = Icons.Rounded.History,
+                        onClick = onOpenHistory,
+                        testTagName = "chip_history"
+                    )
+                }
+                item {
+                    GlassPillChip(
+                        label = "Notes",
+                        icon = Icons.Rounded.EditNote,
+                        onClick = onOpenNotes,
+                        testTagName = "chip_notes"
+                    )
+                }
+                item {
+                    GlassPillChip(
+                        label = "Scan QR",
+                        icon = Icons.Rounded.QrCodeScanner,
+                        onClick = onOpenQrScanner,
+                        testTagName = "chip_qr"
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
             ) {
-                QuickToolCard(
-                    icon = Icons.Rounded.Bookmarks,
-                    label = "Bookmarks",
-                    accent = primaryAccent,
-                    active = false,
-                    onClick = onOpenBookmarks,
-                    testTagName = "chip_bookmarks",
-                    modifier = Modifier.weight(1f)
-                )
-                QuickToolCard(
-                    icon = Icons.Rounded.History,
-                    label = "History",
-                    accent = secondaryAccent,
-                    active = false,
-                    onClick = onOpenHistory,
-                    testTagName = "chip_history",
-                    modifier = Modifier.weight(1f)
-                )
-                QuickToolCard(
-                    icon = Icons.Rounded.EditNote,
-                    label = "Notes",
-                    accent = primaryAccent,
-                    active = false,
-                    onClick = onOpenNotes,
-                    testTagName = "chip_notes",
-                    modifier = Modifier.weight(1f)
-                )
-                QuickToolCard(
-                    icon = Icons.Rounded.QrCodeScanner,
-                    label = "Scan QR",
-                    accent = secondaryAccent,
-                    active = false,
-                    onClick = onOpenQrScanner,
-                    testTagName = "chip_qr",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(26.dp))
 
             // ─── 6. Quick Launch Shortcuts Card ───
             Row(
@@ -797,6 +804,7 @@ fun NovaHomeScreen(
                     onAdClick = onNavigate
                 )
             }
+            }
         }
     }
 
@@ -878,79 +886,6 @@ fun NovaHomeScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun QuickToolCard(
-    icon: ImageVector,
-    label: String,
-    accent: Color,
-    active: Boolean,
-    onClick: () -> Unit,
-    testTagName: String,
-    modifier: Modifier = Modifier
-) {
-    val glass = LocalNovaGlassColors.current
-    val haptic = LocalHapticFeedback.current
-    val sakugaVfx = LocalSakugaVfx.current
-    var center by remember { mutableStateOf(Offset.Zero) }
-    val shape = RoundedCornerShape(15.dp)
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-            .testTag(testTagName)
-            .onGloballyPositioned { center = it.boundsInRoot().center }
-            .shadow(
-                elevation = if (glass.isDark) 0.dp else 2.dp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.04f),
-                spotColor = Color.Black.copy(alpha = 0.06f)
-            )
-            .clip(shape)
-            .background(
-                if (active) accent.copy(alpha = if (glass.isDark) 0.14f else 0.10f)
-                else glass.glassSurface
-            )
-            .border(
-                width = if (active) 1.dp else 0.8.dp,
-                color = if (active) accent.copy(alpha = 0.55f) else glass.glassBorderTop,
-                shape = shape
-            )
-            .clickable {
-                sakugaVfx?.triggerChipAccent(center)
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
-            .padding(vertical = 10.dp, horizontal = 4.dp)
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(accent.copy(alpha = if (glass.isDark) 0.14f else 0.11f))
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.5.sp,
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
     }
 }
 
