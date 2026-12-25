@@ -19,8 +19,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -1106,23 +1104,15 @@ private fun IphoneFloatingLiquidDock(
     IphoneLiquidGlassPill(
         accentGlow = true,
         modifier = Modifier
-            .widthIn(min = 224.dp, max = 332.dp)
+            .widthIn(min = 216.dp, max = 324.dp)
             .testTag("iphone_liquid_glass_dock")
     ) {
         val dockPrimary = if (isIncognito) IncognitoAccent else glass.accentStart
-        val dockSecondary = if (isIncognito) Color(0xFFEC4899) else glass.accentEnd
-        val dockSurfaceBrush = Brush.horizontalGradient(
-            listOf(
-                dockPrimary.copy(alpha = if (glass.isDark) 0.14f else 0.08f),
-                Color.Transparent,
-                dockSecondary.copy(alpha = if (glass.isDark) 0.14f else 0.08f)
-            )
-        )
+        val dockSecondary = if (isIncognito) Color(0xFF7C3AED) else glass.accentEnd
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(dockSurfaceBrush)
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
             if (lensW > 2f) {
                 val lensWidthDp = with(density) { (lensW + stretchPx).toDp() }
@@ -1133,24 +1123,23 @@ private fun IphoneFloatingLiquidDock(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
                             .offset { IntOffset((lensX - stretchLeft).roundToInt(), 0) }
-                            .size(width = lensWidthDp, height = 44.dp)
+                            .size(width = lensWidthDp, height = 42.dp)
                             .graphicsLayer { scaleY = lensHeightLift }
                             .clip(RoundedCornerShape(50))
                             .background(
                                 Brush.linearGradient(
                                     listOf(
-                                        dockPrimary.copy(alpha = if (glass.isDark) 0.34f else 0.22f),
-                                        dockSecondary.copy(alpha = if (glass.isDark) 0.22f else 0.14f)
+                                        dockPrimary.copy(alpha = if (glass.isDark) 0.26f else 0.16f),
+                                        dockSecondary.copy(alpha = if (glass.isDark) 0.18f else 0.10f)
                                     )
                                 )
                             )
                             .border(
-                                width = 1.0.dp,
+                                width = 0.9.dp,
                                 brush = Brush.linearGradient(
                                     listOf(
-                                        dockPrimary.copy(alpha = 0.85f),
-                                        Color.White.copy(alpha = if (glass.isDark) 0.32f else 0.65f),
-                                        dockSecondary.copy(alpha = 0.62f)
+                                        dockPrimary.copy(alpha = if (glass.isDark) 0.62f else 0.48f),
+                                        dockSecondary.copy(alpha = if (glass.isDark) 0.45f else 0.34f)
                                     )
                                 ),
                                 shape = RoundedCornerShape(50)
@@ -1169,86 +1158,40 @@ private fun IphoneFloatingLiquidDock(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                GlassIconButton(
+                    icon = Icons.Rounded.Home,
+                    contentDescription = stringResource(R.string.cd_home),
+                    onClick = {
+                        sakugaVfx?.triggerBottomTapWave(homeBtnCenter)
+                        onHome()
+                    },
+                    active = isHome,
+                    testTagName = "nav_home_button",
                     modifier = Modifier.onGloballyPositioned { coords ->
                         homeBtnCenter = coords.boundsInRoot().center
                         val p = coords.positionInParent()
                         homeSlotBounds = p.x to coords.size.width.toFloat()
                     }
-                ) {
-                    GlassIconButton(
-                        icon = Icons.Rounded.Home,
-                        contentDescription = stringResource(R.string.cd_home),
-                        onClick = {
-                            sakugaVfx?.triggerBottomTapWave(homeBtnCenter)
-                            onHome()
-                        },
-                        active = isHome,
-                        testTagName = "nav_home_button"
-                    )
-                    AnimatedVisibility(
-                        visible = isHome,
-                        enter = fadeIn() + scaleIn(initialScale = 0.4f),
-                        exit = fadeOut() + scaleOut(targetScale = 0.4f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .offset(y = (-4).dp)
-                                .size(width = 12.dp, height = 2.5.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    Brush.horizontalGradient(listOf(dockPrimary, dockSecondary))
-                                )
-                        )
+                )
+
+                GlassIconButton(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.cd_new_tab),
+                    onClick = {
+                        sakugaVfx?.triggerBottomTapWave(newTabBtnCenter)
+                        onNewTab()
+                    },
+                    testTagName = "nav_new_tab_button",
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        newTabBtnCenter = coords.boundsInRoot().center
                     }
-                }
+                )
 
-                // Elevated center accent + New Tab trigger
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .onGloballyPositioned { coords ->
-                            newTabBtnCenter = coords.boundsInRoot().center
-                        }
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    dockPrimary.copy(alpha = if (glass.isDark) 0.24f else 0.16f),
-                                    dockSecondary.copy(alpha = if (glass.isDark) 0.18f else 0.12f)
-                                )
-                            )
-                        )
-                        .border(
-                            width = 0.9.dp,
-                            brush = Brush.linearGradient(
-                                listOf(
-                                    dockPrimary.copy(alpha = 0.55f),
-                                    dockSecondary.copy(alpha = 0.42f)
-                                )
-                            ),
-                            shape = CircleShape
-                        )
-                ) {
-                    GlassIconButton(
-                        icon = Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.cd_new_tab),
-                        tint = dockPrimary,
-                        onClick = {
-                            sakugaVfx?.triggerBottomTapWave(newTabBtnCenter)
-                            onNewTab()
-                        },
-                        testTagName = "nav_new_tab_button"
-                    )
-                }
-
-                // Liquid Glass Tab Counter Pill Button with vertical flip animation + bounce
+                // Clean Liquid Glass Tab Counter Pill Button with smooth vertical flip + bounce
                 var tabsBtnCenter by remember { mutableStateOf(Offset.Zero) }
                 val badgeScale = remember { Animatable(1f) }
                 LaunchedEffect(tabCount) {
-                    badgeScale.snapTo(1.28f)
+                    badgeScale.snapTo(1.24f)
                     badgeScale.animateTo(
                         targetValue = 1f,
                         animationSpec = spring(
@@ -1257,80 +1200,51 @@ private fun IphoneFloatingLiquidDock(
                         )
                     )
                 }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .testTag("nav_tabs_button")
                         .onGloballyPositioned { coords ->
                             tabsBtnCenter = coords.boundsInRoot().center
                             val p = coords.positionInParent()
                             tabsSlotBounds = p.x to coords.size.width.toFloat()
                         }
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(onClick = {
+                            sakugaVfx?.triggerBottomTapWave(tabsBtnCenter)
+                            onTabsClick()
+                        })
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .testTag("nav_tabs_button")
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable(onClick = {
-                                sakugaVfx?.triggerBottomTapWave(tabsBtnCenter)
-                                onTabsClick()
-                            })
+                            .size((26f * badgeScale.value).dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                dockPrimary.copy(alpha = if (!isHome) 0.22f else 0.12f)
+                            )
+                            .border(
+                                width = 1.25.dp,
+                                color = if (!isHome) dockPrimary.copy(alpha = 0.85f)
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(8.dp)
+                            )
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size((28f * badgeScale.value).dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            dockPrimary.copy(alpha = if (!isHome) 0.34f else 0.22f),
-                                            dockSecondary.copy(alpha = if (!isHome) 0.28f else 0.16f)
-                                        )
-                                    )
-                                )
-                                .border(
-                                    width = 1.3.dp,
-                                    brush = Brush.linearGradient(
-                                        listOf(
-                                            dockPrimary.copy(alpha = 0.88f),
-                                            dockSecondary.copy(alpha = 0.72f)
-                                        )
-                                    ),
-                                    shape = RoundedCornerShape(9.dp)
-                                )
-                        ) {
-                            AnimatedContent(
-                                targetState = if (tabCount > 99) "99" else tabCount.toString(),
-                                transitionSpec = {
-                                    (slideInVertically(tween(170)) { -it } + fadeIn(tween(150)))
-                                        .togetherWith(slideOutVertically(tween(150)) { it } + fadeOut(tween(130)))
-                                },
-                                label = "dock_tab_count_flip"
-                            ) { countLabel ->
-                                Text(
-                                    text = countLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
+                        AnimatedContent(
+                            targetState = if (tabCount > 99) "99" else tabCount.toString(),
+                            transitionSpec = {
+                                (slideInVertically(tween(180)) { -it } + fadeIn(tween(160)))
+                                    .togetherWith(slideOutVertically(tween(150)) { it } + fadeOut(tween(130)))
+                            },
+                            label = "dock_tab_count_flip"
+                        ) { countLabel ->
+                            Text(
+                                text = countLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
-                    }
-                    AnimatedVisibility(
-                        visible = !isHome,
-                        enter = fadeIn() + scaleIn(initialScale = 0.4f),
-                        exit = fadeOut() + scaleOut(targetScale = 0.4f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .offset(y = (-4).dp)
-                                .size(width = 12.dp, height = 2.5.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    Brush.horizontalGradient(listOf(dockPrimary, dockSecondary))
-                                )
-                        )
                     }
                 }
 

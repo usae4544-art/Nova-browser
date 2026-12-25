@@ -161,8 +161,8 @@ fun NovaHomeScreen(
     var showAddShortcutDialog by remember { mutableStateOf(false) }
     var shortcutToDelete by remember { mutableStateOf<ShortcutEntity?>(null) }
 
-    val primaryAccent = if (isIncognito) IncognitoAccent else glass.accentEnd
-    val secondaryAccent = if (isIncognito) glass.accentEnd else glass.accentStart
+    val primaryAccent = if (isIncognito) IncognitoAccent else glass.accentStart
+    val secondaryAccent = if (isIncognito) glass.accentEnd else glass.accentEnd
 
     fun submitHomeSearch() {
         val q = homeQuery.text.trim()

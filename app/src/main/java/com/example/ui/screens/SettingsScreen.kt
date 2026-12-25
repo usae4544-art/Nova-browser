@@ -234,8 +234,8 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            pkg.versionName ?: "1.0.21"
-        }.getOrDefault("1.0.21")
+            pkg.versionName ?: "1.0.22"
+        }.getOrDefault("1.0.22")
     }
 
     DisposableEffect(lifecycleOwner) {
