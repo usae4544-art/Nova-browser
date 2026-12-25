@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -459,7 +458,7 @@ fun BrowserBarLayoutPreview(
                 }
 
                 // Mini Top Floating Liquid Glass Omnibox Pill
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showTopBar,
                     enter = slideInVertically(
                         animationSpec = spring(
@@ -542,7 +541,7 @@ fun BrowserBarLayoutPreview(
                 }
 
                 // Mini Bottom Floating iPhone Liquid Glass Dock
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = showBottomBar,
                     enter = slideInVertically(
                         animationSpec = spring(
@@ -645,7 +644,7 @@ fun BrowserBarLayoutPreview(
                 }
 
                 // Mini Corner Quick-Access Handle Preview (shown automatically when Bottom Dock is hidden)
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = !showBottomBar,
                     enter = fadeIn() + scaleIn(initialScale = 0.72f),
                     exit = fadeOut() + scaleOut(targetScale = 0.72f),
