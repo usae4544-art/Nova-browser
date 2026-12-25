@@ -12,24 +12,27 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +52,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
@@ -69,10 +73,10 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -83,22 +87,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -106,6 +111,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.local.SiteNotificationRuleEntity
 import com.example.data.preferences.BackgroundAudioMode
@@ -182,18 +190,52 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val glass = LocalNovaGlassColors.current
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     var homepageInput by remember(settings.customHomepageUrl) { mutableStateOf(settings.customHomepageUrl) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
     var showExtensionUrlDialog by remember { mutableStateOf(false) }
     var showCustomExtensionDialog by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var showEngineDetails by remember { mutableStateOf(false) }
+
+    // Clean accordion state: Appearance open first so the screen looks executive & uncluttered
+    val expandedSections = remember {
+        mutableStateMapOf(
+            "appearance" to true,
+            "audio" to false,
+            "search" to false,
+            "privacy" to false,
+            "extensions" to false,
+            "tools" to false,
+            "permissions" to false
+        )
+    }
+
     var canInstallUnknownApps by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
             } else true
         )
+    }
+
+    val installedVersion = remember(context) {
+        runCatching {
+            val pkg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0L)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            pkg.versionName ?: "1.0.18"
+        }.getOrDefault("1.0.18")
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -241,15 +283,22 @@ fun SettingsScreen(
         }
     }
 
-    val glass = LocalNovaGlassColors.current
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val queryNorm = searchQuery.trim().lowercase()
     fun matches(vararg keywords: String): Boolean =
         queryNorm.isEmpty() || keywords.any { it.contains(queryNorm) }
 
+    fun isSectionOpen(key: String): Boolean =
+        if (queryNorm.isNotEmpty()) true else (expandedSections[key] == true)
+
+    fun toggleSection(key: String) {
+        expandedSections[key] = !(expandedSections[key] == true)
+    }
+
     val primaryAccent = if (isIncognito) glass.accentStart else glass.accentEnd
     val secondaryAccent = if (isIncognito) glass.accentEnd else glass.accentStart
+    val vpnConnected = vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN
+    val vpnError = vpnState.status == VpnConnectionStatus.ERROR
+    val hasPinSet = settings.incognitoLockEnabled && settings.incognitoPinHash.isNotBlank()
 
     BackHandler(onBack = {
         if (showSearchBar && searchQuery.isNotEmpty()) {
@@ -265,7 +314,6 @@ fun SettingsScreen(
         NovaWallpaperBackground(isIncognito = isIncognito)
         Box(modifier = Modifier.matchParentSize().consumeAllTouches())
 
-        // Seamless edge-to-edge scrolling — zero hard top/bottom divider cuts
         LazyColumn(
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -276,19 +324,46 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Bold scrolling header (seamless, no cut bar)
-            item(key = "settings_header") {
+            // ─── Header + Quick Stats + 1-Tap Tools Dock ───
+            item(key = "settings_hero") {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = if (isIncognito) "Private Settings" else "Settings",
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.6).sp
-                        ),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(start = 2.dp, bottom = 12.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 2.dp, bottom = 12.dp)
+                    ) {
+                        Column {
+                            Text(
+                                text = if (isIncognito) "Private Settings" else "Settings",
+                                style = MaterialTheme.typography.headlineLarge.copy(
+                                    fontSize = 31.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-0.7).sp
+                                ),
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = if (isIncognito) "Stealth vault controls" else "Customize look, privacy & engine",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(primaryAccent.copy(alpha = if (glass.isDark) 0.14f else 0.10f))
+                                .border(0.85.dp, primaryAccent.copy(alpha = 0.42f), RoundedCornerShape(50))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "v$installedVersion",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = primaryAccent
+                            )
+                        }
+                    }
 
                     AnimatedVisibility(
                         visible = showSearchBar,
@@ -344,14 +419,10 @@ fun SettingsScreen(
                         }
                     }
 
-                    // 3-Card Quick Stat Strip (#2 Metallic Graphite / Brushed Silver)
-                    val vpnConnected = vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN
-                    val vpnError = vpnState.status == VpnConnectionStatus.ERROR
+                    // 3 Live Quick-Stat Bento Tiles
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 4.dp)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         QuickStatCard(
                             icon = Icons.Rounded.Shield,
@@ -392,650 +463,844 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                }
-            }
 
-            // 1. Appearance
-            if (matches("appearance", "theme", "dark", "light", "system", "top bar", "bottom", "dock", "layout", "zoom", "text", "size", "homepage", "url")) item {
-                SettingsSectionCard(
-                    title = "Appearance",
-                    icon = Icons.Rounded.Palette,
-                    accent = primaryAccent
-                ) {
-                    Text(
-                        text = "Appearance Theme",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // 1-Tap Tools Shortcut Strip
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        AppThemeMode.entries.forEach { mode ->
-                            GlassPillChip(
-                                label = mode.label,
-                                active = settings.themeMode == mode,
-                                onClick = { onUpdateTheme(mode) },
-                                testTagName = "theme_${mode.name.lowercase()}"
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    BrowserBarLayoutPreview(
-                        showTopBar = settings.showTopBar,
-                        showBottomBar = settings.showBottomBar,
-                        onSetShowTopBar = onSetShowTopBar,
-                        onSetShowBottomBar = onSetShowBottomBar
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    SettingsToggleRow(
-                        title = "Top Floating Address Bar",
-                        subtitle = "Show or hide the top search and URL bar independently",
-                        checked = settings.showTopBar,
-                        onCheckedChange = onSetShowTopBar,
-                        switchTestTag = "settings_show_top_bar_switch"
-                    )
-                    SettingsToggleRow(
-                        title = "Bottom Floating Dock",
-                        subtitle = "Show or hide the bottom navigation dock independently (corner menu stays accessible)",
-                        checked = settings.showBottomBar,
-                        onCheckedChange = onSetShowBottomBar,
-                        switchTestTag = "settings_show_bottom_bar_switch"
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    SettingsToggleRow(
-                        title = "Dark Mode on All Websites",
-                        subtitle = "Automatically darkens every website whenever System Dark Mode or Dark Theme is active",
-                        checked = settings.autoDarkWebsites,
-                        onCheckedChange = onSetAutoDarkWebsites
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Website Text Size", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "${settings.textZoomPercent}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = LocalNovaGlassColors.current.accentStart
-                        )
-                    }
-                    Slider(
-                        value = settings.textZoomPercent.toFloat(),
-                        onValueChange = { onSetTextZoom((it / 5f).roundToInt() * 5) },
-                        valueRange = 75f..200f,
-                        steps = 24,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = primaryAccent,
-                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedTextField(
-                            value = homepageInput,
-                            onValueChange = { homepageInput = it },
-                            label = { Text("Custom Homepage URL (blank = NOVA)") },
-                            singleLine = true,
+                        QuickToolPill(
+                            icon = Icons.Rounded.Shield,
+                            label = "Ad Rules",
+                            accent = primaryAccent,
+                            onClick = onOpenAdBlockDashboard,
                             modifier = Modifier.weight(1f)
                         )
-                        Button(onClick = { onUpdateCustomHomepage(homepageInput) }) {
-                            Text("Save")
-                        }
-                    }
-                }
-            }
-
-            // 2. Background Audio (YouTube & All Websites)
-            if (matches("background", "audio", "sound", "youtube", "music", "media", "screen off")) item {
-                SettingsSectionCard(
-                    title = "Background Sound (YouTube & Sites)",
-                    icon = Icons.Rounded.Headphones,
-                    accent = primaryAccent
-                ) {
-                    Text(
-                        text = "Keep audio playing when switching tabs or minimizing app",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        BackgroundAudioMode.entries.forEach { mode ->
-                            GlassPillChip(
-                                label = mode.label,
-                                active = settings.backgroundAudioMode == mode,
-                                onClick = { onSetBackgroundAudioMode(mode) },
-                                testTagName = "bg_audio_${mode.name.lowercase()}"
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = when (settings.backgroundAudioMode) {
-                            BackgroundAudioMode.ASK -> "Ask mode: prompts once when a site plays sound so you control background playback."
-                            BackgroundAudioMode.ALWAYS -> "Always mode: YouTube, music & video sites stay playing in the background and with screen off."
-                            BackgroundAudioMode.NEVER -> "Off: audio pauses whenever you leave the tab or minimize Nova."
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LocalNovaGlassColors.current.accentStart
-                    )
-                    if (settings.backgroundAudioMode == BackgroundAudioMode.ASK) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedButton(
-                            onClick = onResetBackgroundAudioSites,
-                            shape = RoundedCornerShape(50)
-                        ) {
-                            Text("Reset Site Audio Choices")
-                        }
-                    }
-                }
-            }
-
-            // 3. Extensions & Userscripts (.user.js)
-            if (matches("extension", "userscript", "script", "addon", "add-on", "css", "js", "tampermonkey")) item {
-                val enabledBuiltIns = settings.enabledBuiltInExtensions
-                val userExtensions = settings.userExtensions
-                SettingsSectionCard(
-                    title = "Extensions & Userscripts",
-                    icon = Icons.Rounded.Extension,
-                    accent = secondaryAccent
-                ) {
-                    Text(
-                        text = "Built-in Browser Extensions",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    BuiltInExtension.entries.forEach { ext ->
-                        SettingsToggleRow(
-                            title = ext.title,
-                            subtitle = ext.subtitle,
-                            checked = ext in enabledBuiltIns,
-                            onCheckedChange = { checked -> onToggleBuiltInExtension(ext, checked) }
+                        QuickToolPill(
+                            icon = Icons.Rounded.Download,
+                            label = "Downloads",
+                            accent = secondaryAccent,
+                            onClick = onOpenDownloads,
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickToolPill(
+                            icon = Icons.Rounded.Lock,
+                            label = if (hasPinSet) "Vault Lock" else "Set PIN",
+                            accent = primaryAccent,
+                            onClick = {
+                                if (hasPinSet) onRequestDisableIncognitoPin()
+                                else showPinSetupDialog = true
+                            },
+                            modifier = Modifier.weight(1f)
                         )
                     }
+                }
+            }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "Custom Userscripts (.user.js) & JS/CSS Add-ons",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+            // ─── Section Group Label ───
+            item(key = "grp_look") {
+                GroupMicroLabel(if (isIncognito) "STEALTH DISPLAY" else "LOOK & EXPERIENCE")
+            }
+
+            // ─── 1. Appearance (Expanded by default with Visual Theme Thumbnails!) ───
+            if (matches("appearance", "theme", "dark", "light", "system", "top bar", "bottom", "dock", "layout", "zoom", "text", "size", "homepage", "url")) {
+                item(key = "sec_appearance") {
+                    ExpandableSettingsCard(
+                        title = "Appearance & Layout",
+                        subtitle = "Theme, floating bars, zoom & homepage",
+                        badgeText = settings.themeMode.label,
+                        icon = Icons.Rounded.Palette,
+                        accent = primaryAccent,
+                        expanded = isSectionOpen("appearance"),
+                        onToggle = { toggleSection("appearance") }
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                onSuppressNextBackgroundLock()
-                                userScriptFileLauncher.launch(arrayOf("*/*"))
-                            },
-                            shape = RoundedCornerShape(50)
+                        // Visual 3-Column Theme Thumbnail Cards
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Import .user.js")
-                        }
-                        OutlinedButton(
-                            onClick = { showExtensionUrlDialog = true },
-                            shape = RoundedCornerShape(50)
-                        ) {
-                            Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("From URL")
-                        }
-                        Button(
-                            onClick = { showCustomExtensionDialog = true },
-                            shape = RoundedCornerShape(50)
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("New Script")
-                        }
-                    }
-
-                    if (userExtensions.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        userExtensions.forEach { ext ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Code,
-                                    contentDescription = null,
-                                    tint = LocalNovaGlassColors.current.accentStart,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${ext.name} (v${ext.version})",
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
-                                    Text(
-                                        text = ext.matchPatterns.joinToString(", "),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Switch(
-                                    checked = ext.enabled,
-                                    onCheckedChange = { enabled -> onToggleUserExtension(ext.id, enabled) }
-                                )
-                                GlassIconButton(
-                                    icon = Icons.Rounded.Delete,
-                                    contentDescription = "Delete extension",
-                                    onClick = { onDeleteUserExtension(ext.id) },
-                                    iconSize = 18.dp
+                            AppThemeMode.entries.forEach { mode ->
+                                ThemeThumbnailCard(
+                                    mode = mode,
+                                    selected = settings.themeMode == mode,
+                                    accent = secondaryAccent,
+                                    onClick = { onUpdateTheme(mode) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("theme_${mode.name.lowercase()}")
                                 )
                             }
                         }
-                    } else {
-                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        BrowserBarLayoutPreview(
+                            showTopBar = settings.showTopBar,
+                            showBottomBar = settings.showBottomBar,
+                            onSetShowTopBar = onSetShowTopBar,
+                            onSetShowBottomBar = onSetShowBottomBar
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        InsetGroupBox {
+                            SettingsToggleRow(
+                                title = "Top Address Bar",
+                                subtitle = "Show floating search & URL capsule",
+                                checked = settings.showTopBar,
+                                onCheckedChange = onSetShowTopBar,
+                                switchTestTag = "settings_show_top_bar_switch"
+                            )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "Bottom Navigation Dock",
+                                subtitle = "Quick thumb controls & corner menu",
+                                checked = settings.showBottomBar,
+                                onCheckedChange = onSetShowBottomBar,
+                                switchTestTag = "settings_show_bottom_bar_switch"
+                            )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "Dark Mode on Websites",
+                                subtitle = "Auto-darken pages in Dark theme",
+                                checked = settings.autoDarkWebsites,
+                                onCheckedChange = onSetAutoDarkWebsites
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Website Text Size",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(primaryAccent.copy(alpha = 0.14f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "${settings.textZoomPercent}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = primaryAccent
+                                )
+                            }
+                        }
+                        Slider(
+                            value = settings.textZoomPercent.toFloat(),
+                            onValueChange = { onSetTextZoom((it / 5f).roundToInt() * 5) },
+                            valueRange = 75f..200f,
+                            steps = 24,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = primaryAccent,
+                                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .border(0.85.dp, glass.glassBorderTop, RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Language,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (homepageInput.isEmpty()) {
+                                        Text(
+                                            text = "Custom homepage URL (blank = NOVA)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = homepageInput,
+                                        onValueChange = { homepageInput = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        ),
+                                        cursorBrush = SolidColor(primaryAccent),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = { onUpdateCustomHomepage(homepageInput) },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp)
+                            ) {
+                                Text("Save", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ─── 2. Background Sound ───
+            if (matches("background", "audio", "sound", "youtube", "music", "media", "screen off")) {
+                item(key = "sec_audio") {
+                    ExpandableSettingsCard(
+                        title = "Background Sound",
+                        subtitle = "YouTube & web audio when minimized",
+                        badgeText = settings.backgroundAudioMode.label,
+                        icon = Icons.Rounded.Headphones,
+                        accent = primaryAccent,
+                        expanded = isSectionOpen("audio"),
+                        onToggle = { toggleSection("audio") }
+                    ) {
+                        SegmentedControlRow(
+                            options = BackgroundAudioMode.entries.map { it to it.label },
+                            selected = settings.backgroundAudioMode,
+                            accent = primaryAccent,
+                            testTagPrefix = "bg_audio_",
+                            onSelect = onSetBackgroundAudioMode
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "No custom extensions installed yet. Import a Tampermonkey/GreasyFork .user.js script or create your own.",
+                            text = when (settings.backgroundAudioMode) {
+                                BackgroundAudioMode.ASK -> "Prompts once when a site plays sound so you stay in control."
+                                BackgroundAudioMode.ALWAYS -> "YouTube, music & videos keep playing in background and screen off."
+                                BackgroundAudioMode.NEVER -> "Audio pauses whenever you leave the tab or minimize Nova."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                }
-            }
-
-            // 4. Search Engine
-            if (matches("search", "engine", "google", "bing", "duckduckgo", "brave", "yahoo")) item {
-                SettingsSectionCard(
-                    title = "Search Engine",
-                    icon = Icons.Rounded.Search,
-                    accent = secondaryAccent
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SearchEngine.entries.chunked(3).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                row.forEach { engine ->
-                                    GlassPillChip(
-                                        label = engine.displayName,
-                                        active = settings.searchEngine == engine,
-                                        onClick = { onUpdateSearchEngine(engine) },
-                                        testTagName = "search_engine_${engine.name.lowercase()}"
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 5. Privacy & Security
-            if (matches("privacy", "security", "https", "cookie", "javascript", "popup", "pop-up", "redirect", "fingerprint", "biometric", "pin", "vault", "incognito", "private")) item {
-                SettingsSectionCard(
-                    title = "Privacy & Security",
-                    icon = Icons.Rounded.Security,
-                    accent = primaryAccent
-                ) {
-                    SettingsToggleRow(
-                        title = "HTTPS-Only Upgrade",
-                        subtitle = "Automatically upgrade HTTP links to HTTPS",
-                        checked = settings.httpsOnlyMode,
-                        onCheckedChange = onSetHttpsOnly
-                    )
-                    SettingsToggleRow(
-                        title = "Cookies",
-                        subtitle = "Allow websites to store login sessions",
-                        checked = settings.cookiesEnabled,
-                        onCheckedChange = onSetCookies
-                    )
-                    SettingsToggleRow(
-                        title = "Third-Party Cookies",
-                        subtitle = "Disabled by default for stronger tracking protection",
-                        checked = settings.thirdPartyCookiesEnabled,
-                        onCheckedChange = onSetThirdPartyCookies
-                    )
-                    SettingsToggleRow(
-                        title = "JavaScript",
-                        subtitle = "Required by modern web apps like YouTube and Google",
-                        checked = settings.javascriptEnabled,
-                        onCheckedChange = onSetJavaScript
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Pop-ups & Auto Redirects",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = when (settings.popupBlockMode) {
-                            PopupBlockMode.ASK -> "Ask before allowing unknown pop-ups"
-                            PopupBlockMode.AUTO_BLOCK -> "Auto Block silently drops ad & spam pop-ups"
-                            PopupBlockMode.OFF -> "Allow websites to open pop-up tabs"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        PopupBlockMode.entries.forEach { mode ->
-                            val label = when (mode) {
-                                PopupBlockMode.ASK -> "Ask"
-                                PopupBlockMode.AUTO_BLOCK -> "Auto Block"
-                                PopupBlockMode.OFF -> "Off"
-                            }
-                            GlassPillChip(
-                                label = label,
-                                active = settings.popupBlockMode == mode,
-                                onClick = {
-                                    onSetPopupBlockMode(mode)
-                                    onSetPopupBlocking(mode != PopupBlockMode.OFF)
-                                }
+                        if (settings.backgroundAudioMode == BackgroundAudioMode.ASK) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            TonalActionPill(
+                                icon = Icons.Rounded.Delete,
+                                label = "Reset Site Audio Choices",
+                                accent = secondaryAccent,
+                                onClick = onResetBackgroundAudioSites,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
-                    if (settings.popupBlockMode == PopupBlockMode.AUTO_BLOCK) {
-                        SettingsToggleRow(
-                            title = "Show Blocked Pop-Up Alerts",
-                            subtitle = "Show a quiet toast each time a pop-up is blocked",
-                            checked = settings.showBlockedAlerts,
-                            onCheckedChange = onSetShowBlockedAlerts
-                        )
-                    }
-                    SettingsToggleRow(
-                        title = "Fingerprint Unlock (Private Vault)",
-                        subtitle = if (biometricAvailable) {
-                            "Auto-lock Incognito on background & unlock with Fingerprint or PIN"
-                        } else {
-                            "Biometric hardware not enrolled on this device (uses PIN fallback)"
-                        },
-                        checked = settings.incognitoBiometricEnabled,
-                        onCheckedChange = onSetIncognitoBiometric
-                    )
+                }
+            }
 
-                    val hasPinSet = settings.incognitoLockEnabled && settings.incognitoPinHash.isNotBlank()
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = {
-                            if (hasPinSet) onRequestDisableIncognitoPin()
-                            else showPinSetupDialog = true
-                        },
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp)
-                            .testTag("incognito_pin_button")
+            // ─── 3. Search Engine (2-Column Grid) ───
+            if (matches("search", "engine", "google", "bing", "duckduckgo", "brave", "yahoo")) {
+                item(key = "sec_search") {
+                    ExpandableSettingsCard(
+                        title = "Search Engine",
+                        subtitle = "Default provider for address bar searches",
+                        badgeText = settings.searchEngine.displayName,
+                        icon = Icons.Rounded.Search,
+                        accent = secondaryAccent,
+                        expanded = isSectionOpen("search"),
+                        onToggle = { toggleSection("search") }
                     ) {
-                        Icon(
-                            Icons.Rounded.Lock,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (hasPinSet) "Reset PIN" else "Set PIN",
-                            maxLines = 1
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SearchEngine.entries.chunked(2).forEach { pair ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    pair.forEach { engine ->
+                                        EngineOptionTile(
+                                            name = engine.displayName,
+                                            selected = settings.searchEngine == engine,
+                                            accent = secondaryAccent,
+                                            onClick = { onUpdateSearchEngine(engine) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("search_engine_${engine.name.lowercase()}")
+                                        )
+                                    }
+                                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // 6. Ad Blocker, VPN & Downloads Links
-            if (matches("shield", "ad", "tracker", "block", "vpn", "download", "apk", "unknown", "install")) item {
-                SettingsSectionCard(
-                    title = "Shield, VPN & Downloads",
-                    icon = Icons.Rounded.Shield,
-                    accent = secondaryAccent
-                ) {
-                    SettingsToggleRow(
-                        title = "Nova Ad & Tracker Blocker",
-                        subtitle = "Filter known ad networks and trackers",
-                        checked = settings.adBlockEnabled,
-                        onCheckedChange = onSetAdBlock
-                    )
-                    SettingsNavRow(
-                        icon = Icons.Rounded.Shield,
-                        title = "Ad Blocker & Custom Rules",
-                        subtitle = "Manage allowlist, custom rules, and blocked logs",
-                        onClick = onOpenAdBlockDashboard
-                    )
-                    SettingsNavRow(
-                        icon = Icons.Rounded.VpnLock,
-                        title = "VPN Settings",
-                        subtitle = when (vpnState.status) {
-                            VpnConnectionStatus.CONNECTED_LOCAL_TUN -> "Local TUN Active (${vpnState.dnsServer})"
-                            VpnConnectionStatus.ERROR -> "Error — tap to review"
-                            else -> "Disconnected · Configure Android VpnService"
-                        },
-                        onClick = onOpenVpnSettings
-                    )
-                    SettingsNavRow(
-                        icon = Icons.Rounded.Download,
-                        title = "Download Manager",
-                        subtitle = "Manage active, paused, and completed files",
-                        onClick = onOpenDownloads
-                    )
-                    SettingsNavRow(
-                        icon = Icons.Rounded.InstallMobile,
-                        title = "Install Unknown Apps (APK Sources)",
-                        subtitle = if (canInstallUnknownApps) {
-                            "Allowed · Direct APK installation enabled"
-                        } else {
-                            "Not allowed yet · Tap to enable in Android Settings"
-                        },
-                        onClick = {
-                            runCatching {
-                                val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                    Intent(
-                                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                        Uri.parse("package:${context.packageName}")
-                                    )
+            // ─── Section Group Label ───
+            item(key = "grp_sec") {
+                GroupMicroLabel("PRIVACY & POWER")
+            }
+
+            // ─── 4. Privacy & Vault ───
+            if (matches("privacy", "security", "https", "cookie", "javascript", "popup", "pop-up", "redirect", "fingerprint", "biometric", "pin", "vault", "incognito", "private")) {
+                item(key = "sec_privacy") {
+                    ExpandableSettingsCard(
+                        title = "Privacy & Private Vault",
+                        subtitle = "HTTPS, cookies, pop-ups, fingerprint & PIN",
+                        badgeText = if (hasPinSet) "Locked" else "Open",
+                        icon = Icons.Rounded.Security,
+                        accent = primaryAccent,
+                        expanded = isSectionOpen("privacy"),
+                        onToggle = { toggleSection("privacy") }
+                    ) {
+                        InsetGroupBox {
+                            SettingsToggleRow(
+                                title = "HTTPS-Only Upgrade",
+                                subtitle = "Upgrade HTTP links to HTTPS automatically",
+                                checked = settings.httpsOnlyMode,
+                                onCheckedChange = onSetHttpsOnly
+                            )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "Cookies",
+                                subtitle = "Allow sites to keep you signed in",
+                                checked = settings.cookiesEnabled,
+                                onCheckedChange = onSetCookies
+                            )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "Third-Party Cookies",
+                                subtitle = "Off by default for stronger privacy",
+                                checked = settings.thirdPartyCookiesEnabled,
+                                onCheckedChange = onSetThirdPartyCookies
+                            )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "JavaScript",
+                                subtitle = "Needed by apps like YouTube & Google",
+                                checked = settings.javascriptEnabled,
+                                onCheckedChange = onSetJavaScript
+                            )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "Fingerprint Unlock (Vault)",
+                                subtitle = if (biometricAvailable) {
+                                    "Unlock Private tabs with Fingerprint or PIN"
                                 } else {
-                                    Intent(Settings.ACTION_SECURITY_SETTINGS)
-                                }
-                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                onSuppressNextBackgroundLock()
-                                context.startActivity(intent)
-                            }.onFailure {
-                                onShowMessage("Unable to open Install Unknown Apps settings.")
-                            }
-                        }
-                    )
-                }
-            }
-
-            // 7. Website Permissions & Notifications
-            if (matches("permission", "camera", "mic", "microphone", "location", "notification", "sound", "chime", "alert")) item {
-                SettingsSectionCard(
-                    title = "Website Permissions & Notifications",
-                    icon = Icons.Rounded.Notifications,
-                    accent = primaryAccent
-                ) {
-                    SettingsToggleRow(
-                        title = "Camera Access Prompt",
-                        subtitle = "Allow websites to request camera permission",
-                        checked = settings.allowCameraSites,
-                        onCheckedChange = onSetAllowCamera
-                    )
-                    SettingsToggleRow(
-                        title = "Microphone Access Prompt",
-                        subtitle = "Allow websites to request microphone permission",
-                        checked = settings.allowMicSites,
-                        onCheckedChange = onSetAllowMic
-                    )
-                    SettingsToggleRow(
-                        title = "Location Access Prompt",
-                        subtitle = "Allow websites to request approximate location",
-                        checked = settings.allowLocationSites,
-                        onCheckedChange = onSetAllowLocation
-                    )
-                    SettingsToggleRow(
-                        title = "Browser & Site Notifications",
-                        subtitle = "Allow enabled websites and download alerts with distinct chime sounds",
-                        checked = settings.notificationsEnabled,
-                        onCheckedChange = { enable ->
-                            if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                onSuppressNextBackgroundLock()
-                                notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                onSetNotifications(enable)
-                            }
-                        }
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Site Notification Chime Sound",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        NovaNotificationSound.entries.forEach { sound ->
-                            GlassPillChip(
-                                label = sound.label,
-                                active = settings.siteNotificationSoundId == sound.id,
-                                onClick = { onSetSiteNotificationSound(sound.id) }
+                                    "No biometrics enrolled (uses PIN fallback)"
+                                },
+                                checked = settings.incognitoBiometricEnabled,
+                                onCheckedChange = onSetIncognitoBiometric
                             )
                         }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = { onTestNotificationSound(settings.siteNotificationSoundId) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Preview & Test Notification Sound")
-                    }
 
-                    if (siteNotificationRules.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "Enabled / Configured Websites",
-                            style = MaterialTheme.typography.labelLarge
+                            text = "Pop-ups & Redirects",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        siteNotificationRules.forEach { rule ->
-                            val soundLabel = NovaNotificationSound.fromId(rule.soundId).label
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp)
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(text = rule.host, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = if (rule.allowed) "Allowed · $soundLabel" else "Blocked",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        SegmentedControlRow(
+                            options = listOf(
+                                PopupBlockMode.ASK to "Ask",
+                                PopupBlockMode.AUTO_BLOCK to "Auto Block",
+                                PopupBlockMode.OFF to "Off"
+                            ),
+                            selected = settings.popupBlockMode,
+                            accent = secondaryAccent,
+                            onSelect = { mode ->
+                                onSetPopupBlockMode(mode)
+                                onSetPopupBlocking(mode != PopupBlockMode.OFF)
+                            }
+                        )
+                        if (settings.popupBlockMode == PopupBlockMode.AUTO_BLOCK) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            InsetGroupBox {
+                                SettingsToggleRow(
+                                    title = "Blocked Pop-Up Alerts",
+                                    subtitle = "Quiet toast when a pop-up is stopped",
+                                    checked = settings.showBlockedAlerts,
+                                    onCheckedChange = onSetShowBlockedAlerts
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        TonalActionPill(
+                            icon = Icons.Rounded.Lock,
+                            label = if (hasPinSet) "Reset Private Vault PIN" else "Set Private Vault PIN",
+                            accent = primaryAccent,
+                            onClick = {
+                                if (hasPinSet) onRequestDisableIncognitoPin()
+                                else showPinSetupDialog = true
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("incognito_pin_button")
+                        )
+                    }
+                }
+            }
+
+            // ─── 5. Extensions & Userscripts ───
+            if (matches("extension", "userscript", "script", "addon", "add-on", "css", "js", "tampermonkey")) {
+                val enabledBuiltIns = settings.enabledBuiltInExtensions
+                val userExtensions = settings.userExtensions
+                val activeCount = enabledBuiltIns.size + userExtensions.count { it.enabled }
+                item(key = "sec_extensions") {
+                    ExpandableSettingsCard(
+                        title = "Extensions & Userscripts",
+                        subtitle = "Built-in add-ons & custom .user.js",
+                        badgeText = "$activeCount active",
+                        icon = Icons.Rounded.Extension,
+                        accent = secondaryAccent,
+                        expanded = isSectionOpen("extensions"),
+                        onToggle = { toggleSection("extensions") }
+                    ) {
+                        InsetGroupBox {
+                            BuiltInExtension.entries.forEachIndexed { idx, ext ->
+                                if (idx > 0) InsetDivider()
+                                SettingsToggleRow(
+                                    title = ext.title,
+                                    subtitle = ext.subtitle,
+                                    checked = ext in enabledBuiltIns,
+                                    onCheckedChange = { checked -> onToggleBuiltInExtension(ext, checked) }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            TonalActionPill(
+                                icon = Icons.Rounded.FolderOpen,
+                                label = "Import",
+                                accent = secondaryAccent,
+                                onClick = {
+                                    onSuppressNextBackgroundLock()
+                                    userScriptFileLauncher.launch(arrayOf("*/*"))
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TonalActionPill(
+                                icon = Icons.Rounded.Link,
+                                label = "From URL",
+                                accent = secondaryAccent,
+                                onClick = { showExtensionUrlDialog = true },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TonalActionPill(
+                                icon = Icons.Rounded.Add,
+                                label = "New",
+                                accent = primaryAccent,
+                                filled = true,
+                                onClick = { showCustomExtensionDialog = true },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        if (userExtensions.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            InsetGroupBox {
+                                userExtensions.forEachIndexed { idx, ext ->
+                                    if (idx > 0) InsetDivider()
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Code,
+                                            contentDescription = null,
+                                            tint = secondaryAccent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${ext.name} (v${ext.version})",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = ext.matchPatterns.joinToString(", "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Switch(
+                                            checked = ext.enabled,
+                                            onCheckedChange = { enabled -> onToggleUserExtension(ext.id, enabled) },
+                                            colors = novaSwitchColors(glass)
+                                        )
+                                        GlassIconButton(
+                                            icon = Icons.Rounded.Delete,
+                                            contentDescription = "Delete extension",
+                                            onClick = { onDeleteUserExtension(ext.id) },
+                                            iconSize = 18.dp
+                                        )
+                                    }
                                 }
-                                Switch(
-                                    checked = rule.allowed,
-                                    onCheckedChange = { onToggleSiteNotificationRule(rule.host, it) }
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Import a .user.js script or create your own JS/CSS add-on.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ─── 6. Shield, VPN & Downloads ───
+            if (matches("shield", "ad", "tracker", "block", "vpn", "download", "apk", "unknown", "install")) {
+                item(key = "sec_tools") {
+                    ExpandableSettingsCard(
+                        title = "Shield, VPN & Downloads",
+                        subtitle = "Ad rules, local TUN, files & APK sources",
+                        badgeText = if (canInstallUnknownApps) "Ready" else "Setup",
+                        icon = Icons.Rounded.Shield,
+                        accent = secondaryAccent,
+                        expanded = isSectionOpen("tools"),
+                        onToggle = { toggleSection("tools") }
+                    ) {
+                        InsetGroupBox {
+                            SettingsToggleRow(
+                                title = "Nova Ad & Tracker Blocker",
+                                subtitle = "Filter known ad networks & trackers",
+                                checked = settings.adBlockEnabled,
+                                onCheckedChange = onSetAdBlock
+                            )
+                            InsetDivider()
+                            SettingsNavRow(
+                                icon = Icons.Rounded.Shield,
+                                title = "Ad Blocker & Custom Rules",
+                                subtitle = "Allowlist, custom rules & blocked logs",
+                                accent = primaryAccent,
+                                onClick = onOpenAdBlockDashboard
+                            )
+                            InsetDivider()
+                            SettingsNavRow(
+                                icon = Icons.Rounded.VpnLock,
+                                title = "VPN Settings",
+                                subtitle = when (vpnState.status) {
+                                    VpnConnectionStatus.CONNECTED_LOCAL_TUN -> "Local TUN active (${vpnState.dnsServer})"
+                                    VpnConnectionStatus.ERROR -> "Error — tap to review"
+                                    else -> "Disconnected · Configure VpnService"
+                                },
+                                accent = if (vpnError) CoralDanger else secondaryAccent,
+                                onClick = onOpenVpnSettings
+                            )
+                            InsetDivider()
+                            SettingsNavRow(
+                                icon = Icons.Rounded.Download,
+                                title = "Download Manager",
+                                subtitle = "Active, paused & completed files",
+                                accent = secondaryAccent,
+                                onClick = onOpenDownloads
+                            )
+                            InsetDivider()
+                            SettingsNavRow(
+                                icon = Icons.Rounded.InstallMobile,
+                                title = "Install Unknown Apps (APK)",
+                                subtitle = if (canInstallUnknownApps) "Allowed · Direct installs enabled" else "Tap to allow in Android Settings",
+                                accent = primaryAccent,
+                                onClick = {
+                                    runCatching {
+                                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                            Intent(
+                                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                                Uri.parse("package:${context.packageName}")
+                                            )
+                                        } else {
+                                            Intent(Settings.ACTION_SECURITY_SETTINGS)
+                                        }
+                                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        onSuppressNextBackgroundLock()
+                                        context.startActivity(intent)
+                                    }.onFailure {
+                                        onShowMessage("Unable to open Install Unknown Apps settings.")
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ─── 7. Website Permissions & Notifications ───
+            if (matches("permission", "camera", "mic", "microphone", "location", "notification", "sound", "chime", "alert")) {
+                item(key = "sec_permissions") {
+                    ExpandableSettingsCard(
+                        title = "Permissions & Alerts",
+                        subtitle = "Camera, mic, location & chimes",
+                        badgeText = if (settings.notificationsEnabled) "Alerts ON" else "Muted",
+                        icon = Icons.Rounded.Notifications,
+                        accent = primaryAccent,
+                        expanded = isSectionOpen("permissions"),
+                        onToggle = { toggleSection("permissions") }
+                    ) {
+                        InsetGroupBox {
+                            SettingsToggleRow(
+                                title = "Camera Access",
+                                subtitle = "Allow sites to request camera",
+                                checked = settings.allowCameraSites,
+                                onCheckedChange = onSetAllowCamera
+                            )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "Microphone Access",
+                                subtitle = "Allow sites to request microphone",
+                                checked = settings.allowMicSites,
+                                onCheckedChange = onSetAllowMic
+                            )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "Location Access",
+                                subtitle = "Allow sites to request location",
+                                checked = settings.allowLocationSites,
+                                onCheckedChange = onSetAllowLocation
+                            )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "Browser & Site Notifications",
+                                subtitle = "Site pushes & download alerts",
+                                checked = settings.notificationsEnabled,
+                                onCheckedChange = { enable ->
+                                    if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        onSuppressNextBackgroundLock()
+                                        notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        onSetNotifications(enable)
+                                    }
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "Notification Chime Sound",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            NovaNotificationSound.entries.forEach { sound ->
+                                GlassPillChip(
+                                    label = sound.label,
+                                    active = settings.siteNotificationSoundId == sound.id,
+                                    onClick = { onSetSiteNotificationSound(sound.id) }
                                 )
-                                GlassIconButton(
-                                    icon = Icons.Rounded.Delete,
-                                    contentDescription = "Remove rule",
-                                    onClick = { onDeleteSiteNotificationRule(rule.host) },
-                                    iconSize = 18.dp
-                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        TonalActionPill(
+                            icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                            label = "Preview Chime Sound",
+                            accent = secondaryAccent,
+                            onClick = { onTestNotificationSound(settings.siteNotificationSoundId) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if (siteNotificationRules.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Site Rules",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            InsetGroupBox {
+                                siteNotificationRules.forEachIndexed { idx, rule ->
+                                    if (idx > 0) InsetDivider()
+                                    val soundLabel = NovaNotificationSound.fromId(rule.soundId).label
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 6.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(text = rule.host, style = MaterialTheme.typography.titleSmall)
+                                            Text(
+                                                text = if (rule.allowed) "Allowed · $soundLabel" else "Blocked",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = rule.allowed,
+                                            onCheckedChange = { onToggleSiteNotificationRule(rule.host, it) },
+                                            colors = novaSwitchColors(glass)
+                                        )
+                                        GlassIconButton(
+                                            icon = Icons.Rounded.Delete,
+                                            contentDescription = "Remove rule",
+                                            onClick = { onDeleteSiteNotificationRule(rule.host) },
+                                            iconSize = 18.dp
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 8. Default Browser & About NOVA
-            if (matches("default", "browser", "about", "version", "update", "github", "chromium", "engine", "nova")) item {
-                SettingsSectionCard(
-                    title = "Default Browser & About",
-                    icon = Icons.Rounded.Info,
-                    accent = secondaryAccent
-                ) {
-                    SettingsNavRow(
-                        icon = Icons.Rounded.Language,
-                        title = "Set as Default Browser",
-                        subtitle = "Open Android Default Browser selector",
-                        onClick = {
-                            runCatching {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                    val roleManager = context.getSystemService(RoleManager::class.java)
-                                    if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_BROWSER) &&
-                                        !roleManager.isRoleHeld(RoleManager.ROLE_BROWSER)
-                                    ) {
-                                        onSuppressNextBackgroundLock()
-                                        defaultBrowserLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_BROWSER))
-                                        return@SettingsNavRow
-                                    }
+            // ─── Hero About Nova Card (Always Visible & Flagship!) ───
+            if (matches("default", "browser", "about", "version", "update", "github", "chromium", "engine", "nova")) {
+                item(key = "sec_about") {
+                    LiquidGlassSurface(
+                        shape = RoundedCornerShape(20.dp),
+                        elevation = if (glass.isDark) 0.dp else 2.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow))
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(15.dp))
+                                        .background(if (glass.isDark) Color(0xFF0E1117) else Color(0xFFEEF2F6))
+                                        .border(0.9.dp, glass.glassBorderTop, RoundedCornerShape(15.dp))
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.img_nova_icon_fg),
+                                        contentDescription = stringResource(R.string.cd_nova_logo),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                    )
                                 }
-                                onSuppressNextBackgroundLock()
-                                context.startActivity(
-                                    Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "Nova Browser",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(secondaryAccent.copy(alpha = 0.14f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "v$installedVersion",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = secondaryAccent
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "${chromiumInfo.engineName} · ${chromiumInfo.versionName}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                TonalActionPill(
+                                    icon = Icons.Rounded.Language,
+                                    label = "Default App",
+                                    accent = secondaryAccent,
+                                    onClick = {
+                                        runCatching {
+                                            val launchedRole = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                                val roleManager = context.getSystemService(RoleManager::class.java)
+                                                if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_BROWSER) &&
+                                                    !roleManager.isRoleHeld(RoleManager.ROLE_BROWSER)
+                                                ) {
+                                                    onSuppressNextBackgroundLock()
+                                                    defaultBrowserLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_BROWSER))
+                                                    true
+                                                } else false
+                                            } else false
+                                            if (!launchedRole) {
+                                                onSuppressNextBackgroundLock()
+                                                context.startActivity(
+                                                    Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }
+                                        }.onFailure {
+                                            onShowMessage("Unable to open default browser settings on this device.")
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
                                 )
-                            }.onFailure {
-                                onShowMessage("Unable to open default browser settings on this device.")
+                                TonalActionPill(
+                                    icon = Icons.Rounded.SystemUpdate,
+                                    label = if (isCheckingForUpdates) "Checking..." else "Check Updates",
+                                    accent = primaryAccent,
+                                    filled = true,
+                                    onClick = onCheckForUpdates,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showEngineDetails = !showEngineDetails }
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (showEngineDetails) "Hide engine details" else "Engine details & release info",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            if (showEngineDetails) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Package: ${chromiumInfo.packageName}\n${chromiumInfo.limitationsNote}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    val installedVersion = remember(context) {
-                        runCatching {
-                            val pkg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                context.packageManager.getPackageInfo(
-                                    context.packageName,
-                                    android.content.pm.PackageManager.PackageInfoFlags.of(0L)
-                                )
-                            } else {
-                                @Suppress("DEPRECATION")
-                                context.packageManager.getPackageInfo(context.packageName, 0)
-                            }
-                            pkg.versionName ?: "1.0.17"
-                        }.getOrDefault("1.0.17")
                     }
-                    Text(
-                        text = "Nova Browser v$installedVersion",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = "Engine: ${chromiumInfo.engineName}\nPackage: ${chromiumInfo.packageName}\nChromium WebView Version: ${chromiumInfo.versionName}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LocalNovaGlassColors.current.accentStart,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = chromiumInfo.limitationsNote,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    SettingsNavRow(
-                        icon = Icons.Rounded.SystemUpdate,
-                        title = if (isCheckingForUpdates) "Checking GitHub Releases..." else "Check for App Updates",
-                        subtitle = "Checks usae4544-art/Nova-browser releases for new builds",
-                        onClick = onCheckForUpdates
-                    )
                 }
             }
         }
@@ -1122,6 +1387,7 @@ fun SettingsScreen(
         }
     }
 
+    // ─── Dialogs (Preserved Intact) ───
     if (showPinSetupDialog) {
         var pin by remember { mutableStateOf("") }
         var confirmPin by remember { mutableStateOf("") }
@@ -1295,6 +1561,21 @@ fun SettingsScreen(
     }
 }
 
+// ─── Reusable Flagship Settings Components ───
+
+@Composable
+private fun GroupMicroLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.4.sp
+        ),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, top = 6.dp, bottom = 0.dp)
+    )
+}
+
 @Composable
 private fun QuickStatCard(
     icon: ImageVector,
@@ -1308,7 +1589,7 @@ private fun QuickStatCard(
     val glass = LocalNovaGlassColors.current
     val shape = RoundedCornerShape(16.dp)
     val borderColor = if (highlighted) {
-        accent.copy(alpha = if (glass.isDark) 0.58f else 0.48f)
+        accent.copy(alpha = if (glass.isDark) 0.56f else 0.46f)
     } else {
         glass.glassBorderTop
     }
@@ -1352,20 +1633,64 @@ private fun QuickStatCard(
 }
 
 @Composable
-private fun SettingsSectionCard(
-    title: String,
+private fun QuickToolPill(
     icon: ImageVector,
-    modifier: Modifier = Modifier,
-    accent: Color? = null,
+    label: String,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalNovaGlassColors.current
+    val shape = RoundedCornerShape(13.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .clip(shape)
+            .background(glass.glassSurface)
+            .border(0.85.dp, glass.glassBorderTop, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun ExpandableSettingsCard(
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    icon: ImageVector,
+    accent: Color,
+    expanded: Boolean,
+    onToggle: () -> Unit,
     content: @Composable () -> Unit
 ) {
     val glass = LocalNovaGlassColors.current
-    val resolvedAccent = accent ?: glass.accentStart
+    val chevronRot by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        label = "settings_chevron"
+    )
     LiquidGlassSurface(
         shape = RoundedCornerShape(18.dp),
         accentBorder = false,
         elevation = if (glass.isDark) 0.dp else 2.dp,
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(
                 animationSpec = spring(
@@ -1374,43 +1699,435 @@ private fun SettingsSectionCard(
                 )
             )
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(resolvedAccent.copy(alpha = if (glass.isDark) 0.14f else 0.11f))
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = if (glass.isDark) 0.14f else 0.11f))
                         .border(
                             width = 0.85.dp,
-                            color = resolvedAccent.copy(alpha = if (glass.isDark) 0.42f else 0.34f),
-                            shape = RoundedCornerShape(11.dp)
+                            color = accent.copy(alpha = if (glass.isDark) 0.42f else 0.34f),
+                            shape = RoundedCornerShape(12.dp)
                         )
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = resolvedAccent,
-                        modifier = Modifier.size(18.dp)
+                        tint = accent,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(0.7.dp, glass.glassBorderTop, RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = if (expanded) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(chevronRot)
                 )
             }
-            HorizontalDivider(
-                thickness = 0.7.dp,
-                color = glass.glassBorderTop.copy(alpha = 0.65f),
-                modifier = Modifier.padding(vertical = 12.dp)
-            )
-            content()
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
+                ) {
+                    HorizontalDivider(
+                        thickness = 0.7.dp,
+                        color = glass.glassBorderTop.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                    content()
+                }
+            }
         }
     }
 }
+
+@Composable
+private fun ThemeThumbnailCard(
+    mode: AppThemeMode,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalNovaGlassColors.current
+    val outerShape = RoundedCornerShape(14.dp)
+    val thumbShape = RoundedCornerShape(10.dp)
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clip(outerShape)
+            .clickable(onClick = onClick)
+            .background(
+                if (selected) accent.copy(alpha = if (glass.isDark) 0.14f else 0.08f)
+                else Color.Transparent
+            )
+            .border(
+                width = if (selected) 1.5.dp else 0.8.dp,
+                color = if (selected) accent else glass.glassBorderTop,
+                shape = outerShape
+            )
+            .padding(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(thumbShape)
+                .border(0.7.dp, glass.glassBorderTop.copy(alpha = 0.8f), thumbShape)
+        ) {
+            when (mode) {
+                AppThemeMode.SYSTEM -> {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .background(Color(0xFF0E1014))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .background(Color(0xFFF6F7FA))
+                        )
+                    }
+                    MiniUiSkeleton(dark = false, modifier = Modifier.fillMaxSize().padding(7.dp), split = true)
+                }
+                AppThemeMode.DARK -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xFF0E1014))
+                    ) {
+                        MiniUiSkeleton(dark = true, modifier = Modifier.fillMaxSize().padding(7.dp))
+                    }
+                }
+                AppThemeMode.LIGHT -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xFFF6F7FA))
+                    ) {
+                        MiniUiSkeleton(dark = false, modifier = Modifier.fillMaxSize().padding(7.dp))
+                    }
+                }
+            }
+            if (selected) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(4.dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = mode.label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            ),
+            color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun MiniUiSkeleton(dark: Boolean, modifier: Modifier = Modifier, split: Boolean = false) {
+    val barColor = when {
+        split -> Color(0xFF64748B).copy(alpha = 0.55f)
+        dark -> Color(0xFF282E3A)
+        else -> Color(0xFFDCE2EC)
+    }
+    val cardColor = when {
+        split -> Color(0xFF94A3B8).copy(alpha = 0.35f)
+        dark -> Color(0xFF1A1E26)
+        else -> Color(0xFFFFFFFF)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp), modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.55f)
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(barColor)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(16.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(cardColor)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.8f)
+                .height(12.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(cardColor)
+        )
+    }
+}
+
+@Composable
+private fun InsetGroupBox(content: @Composable () -> Unit) {
+    val glass = LocalNovaGlassColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (glass.isDark) Color(0xFF101319) else Color(0xFFF5F7FA)
+            )
+            .border(0.75.dp, glass.glassBorderTop.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun InsetDivider() {
+    val glass = LocalNovaGlassColors.current
+    HorizontalDivider(
+        thickness = 0.65.dp,
+        color = glass.glassBorderTop.copy(alpha = 0.55f)
+    )
+}
+
+@Composable
+private fun <T> SegmentedControlRow(
+    options: List<Pair<T, String>>,
+    selected: T,
+    accent: Color,
+    testTagPrefix: String? = null,
+    onSelect: (T) -> Unit
+) {
+    val glass = LocalNovaGlassColors.current
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (glass.isDark) Color(0xFF0E1117) else Color(0xFFEAEEF4))
+            .border(0.75.dp, glass.glassBorderTop, RoundedCornerShape(12.dp))
+            .padding(3.dp)
+    ) {
+        options.forEach { (value, label) ->
+            val isSel = value == selected
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (testTagPrefix != null) Modifier.testTag("$testTagPrefix${label.lowercase()}")
+                        else Modifier
+                    )
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (isSel) glass.glassSurfaceStrong else Color.Transparent)
+                    .border(
+                        width = if (isSel) 0.85.dp else 0.dp,
+                        color = if (isSel) accent.copy(alpha = 0.55f) else Color.Transparent,
+                        shape = RoundedCornerShape(9.dp)
+                    )
+                    .clickable { onSelect(value) }
+                    .padding(vertical = 8.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = if (isSel) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EngineOptionTile(
+    name: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalNovaGlassColors.current
+    val shape = RoundedCornerShape(13.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (selected) accent.copy(alpha = if (glass.isDark) 0.14f else 0.09f)
+                else (if (glass.isDark) Color(0xFF101319) else Color(0xFFF5F7FA))
+            )
+            .border(
+                width = if (selected) 1.2.dp else 0.75.dp,
+                color = if (selected) accent else glass.glassBorderTop.copy(alpha = 0.8f),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(if (selected) accent else MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Text(
+                text = name.take(1).uppercase(),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = name,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TonalActionPill(
+    icon: ImageVector,
+    label: String,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    filled: Boolean = false
+) {
+    val glass = LocalNovaGlassColors.current
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (filled) MaterialTheme.colorScheme.primary
+                else accent.copy(alpha = if (glass.isDark) 0.13f else 0.09f)
+            )
+            .border(
+                width = 0.85.dp,
+                color = if (filled) MaterialTheme.colorScheme.primary else accent.copy(alpha = 0.36f),
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (filled) MaterialTheme.colorScheme.onPrimary else accent,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = if (filled) MaterialTheme.colorScheme.onPrimary else accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun novaSwitchColors(glass: com.example.ui.theme.NovaGlassColors) = SwitchDefaults.colors(
+    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+    checkedTrackColor = MaterialTheme.colorScheme.primary,
+    uncheckedThumbColor = if (glass.isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280),
+    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+    uncheckedBorderColor = glass.glassBorderTop
+)
 
 @Composable
 private fun SettingsToggleRow(
@@ -1426,30 +2143,29 @@ private fun SettingsToggleRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
+            .padding(vertical = 7.dp)
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .padding(end = 12.dp)
         ) {
-            Text(text = title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium)
+            )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                uncheckedThumbColor = if (glass.isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280),
-                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                uncheckedBorderColor = glass.glassBorderTop
-            ),
+            colors = novaSwitchColors(glass),
             modifier = if (switchTestTag != null) Modifier.testTag(switchTestTag) else Modifier
         )
     }
@@ -1460,8 +2176,10 @@ private fun SettingsNavRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    accent: Color? = null
 ) {
+    val resolvedTint = accent ?: LocalNovaGlassColors.current.accentStart
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -1472,22 +2190,28 @@ private fun SettingsNavRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = LocalNovaGlassColors.current.accentStart,
-            modifier = Modifier.size(20.dp)
+            tint = resolvedTint,
+            modifier = Modifier.size(19.dp)
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium)
+            )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(19.dp)
         )
     }
 }
