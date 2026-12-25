@@ -2401,7 +2401,8 @@ class TabWebViewManager(
             ".apk", ".apks", ".xapk",
             ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".iso", ".dmg",
             ".pdf", ".epub", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".csv", ".rtf",
-            ".mkv", ".avi", ".flv",
+            ".mp4", ".m4v", ".webm", ".mov", ".mkv", ".avi", ".flv", ".3gp",
+            ".mp3", ".m4a", ".ogg", ".wav", ".flac", ".aac",
             ".bin", ".exe", ".msi", ".torrent"
         )
     }
