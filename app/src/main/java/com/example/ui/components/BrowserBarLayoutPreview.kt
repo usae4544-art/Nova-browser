@@ -160,8 +160,8 @@ fun BrowserBarLayoutPreview(
                     .fillMaxSize()
                     .clip(RoundedCornerShape(18.dp))
                     .background(
-                        if (glass.isDark) Color(0xFF0D1426).copy(alpha = 0.92f)
-                        else Color(0xFFF8FAFC).copy(alpha = 0.94f)
+                        if (glass.isDark) Color(0xFF0B0D10)
+                        else Color(0xFFFFFFFF)
                     )
             ) {
                 // Simulated Live Webpage Content inside preview

@@ -11,8 +11,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,8 +28,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -53,12 +53,14 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,7 +74,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -209,24 +212,21 @@ fun SettingsScreen(
         }
     }
 
-    val listState = rememberLazyListState()
     GlassOverlayScaffold(
         title = "Settings",
         isIncognito = isIncognito,
         onBack = onBack
     ) {
         LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 38.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             // 1. Appearance
             item {
                 SettingsSectionCard(
                     title = "Appearance",
-                    icon = Icons.Rounded.Palette,
-                    modifier = Modifier.liquidScrollMotion(listState, 0)
+                    icon = Icons.Rounded.Palette
                 ) {
                     Text(
                         text = "Appearance Theme",
@@ -322,8 +322,7 @@ fun SettingsScreen(
             item {
                 SettingsSectionCard(
                     title = "Background Sound (YouTube & Sites)",
-                    icon = Icons.Rounded.Headphones,
-                    modifier = Modifier.liquidScrollMotion(listState, 1)
+                    icon = Icons.Rounded.Headphones
                 ) {
                     Text(
                         text = "Keep audio playing when switching tabs or minimizing app",
@@ -372,8 +371,7 @@ fun SettingsScreen(
                 val userExtensions = settings.userExtensions
                 SettingsSectionCard(
                     title = "Extensions & Userscripts",
-                    icon = Icons.Rounded.Extension,
-                    modifier = Modifier.liquidScrollMotion(listState, 2)
+                    icon = Icons.Rounded.Extension
                 ) {
                     Text(
                         text = "Built-in Browser Extensions",
@@ -483,8 +481,7 @@ fun SettingsScreen(
             item {
                 SettingsSectionCard(
                     title = "Search Engine",
-                    icon = Icons.Rounded.Search,
-                    modifier = Modifier.liquidScrollMotion(listState, 3)
+                    icon = Icons.Rounded.Search
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SearchEngine.entries.chunked(3).forEach { row ->
@@ -507,8 +504,7 @@ fun SettingsScreen(
             item {
                 SettingsSectionCard(
                     title = "Privacy & Security",
-                    icon = Icons.Rounded.Security,
-                    modifier = Modifier.liquidScrollMotion(listState, 4)
+                    icon = Icons.Rounded.Security
                 ) {
                     SettingsToggleRow(
                         title = "HTTPS-Only Upgrade",
@@ -619,8 +615,7 @@ fun SettingsScreen(
             item {
                 SettingsSectionCard(
                     title = "Shield, VPN & Downloads",
-                    icon = Icons.Rounded.Shield,
-                    modifier = Modifier.liquidScrollMotion(listState, 5)
+                    icon = Icons.Rounded.Shield
                 ) {
                     SettingsToggleRow(
                         title = "Nova Ad & Tracker Blocker",
@@ -683,8 +678,7 @@ fun SettingsScreen(
             item {
                 SettingsSectionCard(
                     title = "Website Permissions & Notifications",
-                    icon = Icons.Rounded.Notifications,
-                    modifier = Modifier.liquidScrollMotion(listState, 6)
+                    icon = Icons.Rounded.Notifications
                 ) {
                     SettingsToggleRow(
                         title = "Camera Access Prompt",
@@ -790,8 +784,7 @@ fun SettingsScreen(
             item {
                 SettingsSectionCard(
                     title = "Default Browser & About",
-                    icon = Icons.Rounded.Info,
-                    modifier = Modifier.liquidScrollMotion(listState, 7)
+                    icon = Icons.Rounded.Info
                 ) {
                     SettingsNavRow(
                         icon = Icons.Rounded.Language,
@@ -831,8 +824,8 @@ fun SettingsScreen(
                                 @Suppress("DEPRECATION")
                                 context.packageManager.getPackageInfo(context.packageName, 0)
                             }
-                            pkg.versionName ?: "1.0.15"
-                        }.getOrDefault("1.0.15")
+                            pkg.versionName ?: "1.0.16"
+                        }.getOrDefault("1.0.16")
                     }
                     Text(
                         text = "Nova Browser v$installedVersion",
@@ -1035,36 +1028,6 @@ fun SettingsScreen(
     }
 }
 
-private fun Modifier.liquidScrollMotion(
-    listState: LazyListState,
-    itemIndex: Int
-): Modifier = graphicsLayer {
-    val info = listState.layoutInfo
-    val item = info.visibleItemsInfo.firstOrNull { it.index == itemIndex } ?: return@graphicsLayer
-    val vpStart = info.viewportStartOffset.toFloat()
-    val vpEnd = info.viewportEndOffset.toFloat()
-    val vpHeight = (vpEnd - vpStart).coerceAtLeast(1f)
-    val edgeZone = (vpHeight * 0.16f).coerceIn(48f, 160f)
-
-    val itemTop = item.offset.toFloat()
-    val itemBottom = itemTop + item.size.toFloat()
-
-    val topVisibility = ((itemBottom - vpStart) / edgeZone).coerceIn(0f, 1f)
-    val bottomVisibility = ((vpEnd - itemTop) / edgeZone).coerceIn(0f, 1f)
-    val edgeFactor = minOf(topVisibility, bottomVisibility)
-    val eased = edgeFactor * edgeFactor * (3f - 2f * edgeFactor)
-
-    val scale = 0.94f + 0.06f * eased
-    scaleX = scale
-    scaleY = scale
-    alpha = 0.72f + 0.28f * eased
-    translationY = when {
-        topVisibility < 1f -> (1f - eased) * 14f
-        bottomVisibility < 1f -> -(1f - eased) * 14f
-        else -> 0f
-    }
-}
-
 @Composable
 private fun SettingsSectionCard(
     title: String,
@@ -1072,9 +1035,11 @@ private fun SettingsSectionCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val glass = LocalNovaGlassColors.current
     LiquidGlassSurface(
-        shape = RoundedCornerShape(22.dp),
-        accentBorder = true,
+        shape = RoundedCornerShape(16.dp),
+        accentBorder = false,
+        elevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize(
@@ -1086,19 +1051,32 @@ private fun SettingsSectionCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = LocalNovaGlassColors.current.accentStart,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(glass.chipActiveBg)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = glass.accentStart,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(
+                thickness = 0.75.dp,
+                color = glass.glassBorderTop.copy(alpha = 0.75f),
+                modifier = Modifier.padding(vertical = 12.dp)
+            )
             content()
         }
     }
@@ -1112,6 +1090,7 @@ private fun SettingsToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     switchTestTag: String? = null
 ) {
+    val glass = LocalNovaGlassColors.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1134,6 +1113,13 @@ private fun SettingsToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = if (glass.isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280),
+                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                uncheckedBorderColor = glass.glassBorderTop
+            ),
             modifier = if (switchTestTag != null) Modifier.testTag(switchTestTag) else Modifier
         )
     }

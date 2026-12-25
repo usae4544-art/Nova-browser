@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.rounded.TextDecrease
 import androidx.compose.material.icons.rounded.TextIncrease
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -112,24 +114,18 @@ fun GlassOverlayScaffold(
         NovaWallpaperBackground(isIncognito = isIncognito)
         Box(modifier = Modifier.matchParentSize().consumeAllTouches())
         val glass = LocalNovaGlassColors.current
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        ) {
-            LiquidGlassSurface(
-                shape = RoundedCornerShape(24.dp),
-                strong = true,
-                accentBorder = true,
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .statusBarsPadding()
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 56.dp)
                         .padding(horizontal = 6.dp, vertical = 4.dp)
                 ) {
                     GlassIconButton(
@@ -151,79 +147,14 @@ fun GlassOverlayScaffold(
                     trailingActions()
                 }
             }
-            val fadeEdge = 28.dp
+            HorizontalDivider(thickness = 0.75.dp, color = glass.glassBorderTop)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .navigationBarsPadding()
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            compositingStrategy = CompositingStrategy.Offscreen
-                        }
-                        .drawWithContent {
-                            drawContent()
-                            val edgePx = fadeEdge.toPx().coerceAtMost(size.height * 0.22f)
-                            if (edgePx > 1f && size.height > edgePx * 2f) {
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, Color.Black),
-                                        startY = 0f,
-                                        endY = edgePx
-                                    ),
-                                    size = Size(size.width, edgePx),
-                                    blendMode = BlendMode.DstIn
-                                )
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(Color.Black, Color.Transparent),
-                                        startY = size.height - edgePx,
-                                        endY = size.height
-                                    ),
-                                    topLeft = Offset(0f, size.height - edgePx),
-                                    size = Size(size.width, edgePx),
-                                    blendMode = BlendMode.DstIn
-                                )
-                            }
-                        }
-                ) {
-                    content()
-                }
-
-                val auraCyan = if (isIncognito) glass.accentStart else Color(0xFF38BDF8)
-                val auraBlue = if (isIncognito) glass.accentEnd else Color(0xFF2563EB)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(26.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    auraCyan.copy(alpha = if (glass.isDark) 0.22f else 0.16f),
-                                    auraBlue.copy(alpha = if (glass.isDark) 0.10f else 0.06f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(28.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    auraBlue.copy(alpha = if (glass.isDark) 0.12f else 0.08f),
-                                    auraCyan.copy(alpha = if (glass.isDark) 0.24f else 0.16f)
-                                )
-                            )
-                        )
-                )
+                content()
             }
         }
     }
@@ -628,13 +559,13 @@ fun ReadingModeScreen(
 
     val bgColor = when (readerTheme) {
         "SEPIA" -> Color(0xFFF5ECD7)
-        "LIGHT" -> Color(0xFFFAFAFC)
-        else -> Color(0xFF0A0D1F)
+        "LIGHT" -> Color(0xFFFFFFFF)
+        else -> Color(0xFF0B0D10)
     }
     val textColor = when (readerTheme) {
         "SEPIA" -> Color(0xFF3A2C1A)
         "LIGHT" -> Color(0xFF111827)
-        else -> Color(0xFFE2E8F0)
+        else -> Color(0xFFE5E7EB)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
