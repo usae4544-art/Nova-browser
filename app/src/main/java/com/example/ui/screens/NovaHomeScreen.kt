@@ -1,15 +1,9 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,10 +16,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,6 +33,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
@@ -52,8 +46,8 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VpnLock
 import androidx.compose.material3.Button
@@ -71,27 +65,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import com.example.ui.components.LocalSakugaVfx
-import com.example.ui.components.rememberSakugaTypewriterTracker
-import com.example.ui.components.sakugaSquashScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -105,19 +96,19 @@ import com.example.data.local.ShortcutEntity
 import com.example.data.preferences.SearchEngine
 import com.example.engine.AdBlockStats
 import com.example.engine.ChromiumEngineInfo
-import com.example.ui.components.GlassIconButton
-import com.example.ui.components.GlassPillChip
-import com.example.ui.components.IphoneLiquidGlassPill
-import com.example.ui.components.LiquidEdgeBlurLazyRow
 import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.LocalSakugaVfx
 import com.example.ui.components.NovaHomeAdController
 import com.example.ui.components.NovaHomePartnerDiscoverCard
 import com.example.ui.components.NovaHomeSponsoredBanner
+import com.example.ui.components.rememberSakugaTypewriterTracker
+import com.example.ui.components.sakugaSquashScale
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.IncognitoAccent
 import com.example.ui.theme.LocalNovaGlassColors
 import com.example.ui.theme.MintSecure
+import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.vpn.OnionVpnRuntimeState
 import com.example.vpn.OnionVpnStatus
 import com.example.vpn.VpnConnectionStatus
@@ -160,21 +151,15 @@ fun NovaHomeScreen(
     val scrollState = rememberScrollState()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val sakugaVfx = LocalSakugaVfx.current
+
     var homeQuery by remember { mutableStateOf(TextFieldValue("")) }
+    var searchFocused by remember { mutableStateOf(false) }
     var showAddShortcutDialog by remember { mutableStateOf(false) }
     var shortcutToDelete by remember { mutableStateOf<ShortcutEntity?>(null) }
 
-    // Breathing luminous pulse for Stealth / NOVA emblem (read inside graphicsLayer so Home doesn't recompose per frame)
-    val infiniteTransition = rememberInfiniteTransition(label = "emblem_pulse")
-    val pulseScaleState = infiniteTransition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.07f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "emblem_pulse_scale"
-    )
+    val primaryAccent = if (isIncognito) IncognitoAccent else glass.accentEnd
+    val secondaryAccent = if (isIncognito) glass.accentEnd else glass.accentStart
 
     fun submitHomeSearch() {
         val q = homeQuery.text.trim()
@@ -197,273 +182,352 @@ fun NovaHomeScreen(
                 .widthIn(max = 680.dp)
                 .verticalScroll(scrollState)
                 .padding(
-                    top = topContentPadding + 18.dp,
-                    bottom = bottomContentPadding + 24.dp
+                    start = 18.dp,
+                    end = 18.dp,
+                    top = topContentPadding + 8.dp,
+                    bottom = bottomContentPadding + 28.dp
+                )
+                .animateContentSize(
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
                 )
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-                    )
-                    .padding(horizontal = 18.dp)
-            ) {
-            // Soft Breathing Emblem
-            val haloBrush = remember(isIncognito, glass.accentStart) {
-                Brush.radialGradient(
-                    listOf(
-                        (if (isIncognito) IncognitoAccent else glass.accentStart).copy(alpha = 0.16f),
-                        Color.Transparent
-                    )
-                )
-            }
-            val emblemBgBrush = remember(glass.glassSurface, glass.glassSurfaceStrong) {
-                Brush.linearGradient(listOf(glass.glassSurface, glass.glassSurfaceStrong))
-            }
-            val emblemBorderBrush = remember(glass.accentStart, glass.accentEnd) {
-                Brush.linearGradient(
-                    listOf(
-                        glass.accentStart.copy(alpha = 0.35f),
-                        glass.accentEnd.copy(alpha = 0.30f)
-                    )
-                )
-            }
-            Box(contentAlignment = Alignment.Center) {
-                Box(
-                    modifier = Modifier
-                        .size(92.dp)
-                        .graphicsLayer {
-                            val s = pulseScaleState.value
-                            scaleX = s
-                            scaleY = s
-                        }
-                        .clip(CircleShape)
-                        .background(haloBrush)
-                )
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(74.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(emblemBgBrush)
-                        .border(
-                            width = 1.dp,
-                            brush = emblemBorderBrush,
-                            shape = RoundedCornerShape(24.dp)
-                        )
-                ) {
-                    if (isIncognito) {
-                        Icon(
-                            imageVector = Icons.Rounded.VisibilityOff,
-                            contentDescription = stringResource(R.string.cd_nova_logo),
-                            tint = Color.White,
-                            modifier = Modifier.size(38.dp)
-                        )
-                    } else {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_nova_icon_fg),
-                            contentDescription = stringResource(R.string.cd_nova_logo),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(66.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = if (isIncognito) "STEALTH VAULT" else "NOVA",
-                style = MaterialTheme.typography.displayMedium.copy(
-                    brush = Brush.horizontalGradient(
-                        listOf(glass.accentStart, MaterialTheme.colorScheme.onBackground, glass.accentEnd)
-                    )
-                ),
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Live Shield / Incognito Status Pill & Community Reviews Pill
-            val sakugaVfx = LocalSakugaVfx.current
+            // ─── 1. Minimal Top Utility Bar (Shield · Reviews · Account) ───
             var shieldPillCenter by remember { mutableStateOf(Offset.Zero) }
             var reviewsPillCenter by remember { mutableStateOf(Offset.Zero) }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(horizontal = 4.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                IphoneLiquidGlassPill(
-                    accentGlow = adBlockEnabled || isIncognito,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .testTag("home_shield_pill")
                         .onGloballyPositioned { shieldPillCenter = it.boundsInRoot().center }
-                        .clickable(onClick = {
+                        .shadow(
+                            elevation = if (glass.isDark) 0.dp else 2.dp,
+                            shape = RoundedCornerShape(50),
+                            ambientColor = Color.Black.copy(alpha = 0.05f),
+                            spotColor = Color.Black.copy(alpha = 0.07f)
+                        )
+                        .clip(RoundedCornerShape(50))
+                        .background(glass.glassSurface)
+                        .border(0.85.dp, glass.glassBorderTop, RoundedCornerShape(50))
+                        .clickable {
                             sakugaVfx?.triggerChipAccent(shieldPillCenter)
                             onOpenAdBlock()
-                        })
+                        }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isIncognito) Icons.Rounded.PrivacyTip else Icons.Rounded.Shield,
-                            contentDescription = null,
-                            tint = if (isIncognito) IncognitoAccent else if (adBlockEnabled) MintSecure else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (isIncognito) {
-                                "Stealth · ${adBlockStats.totalBlocked}"
-                            } else if (adBlockEnabled) {
-                                "Shield · ${adBlockStats.totalBlocked}"
-                            } else {
-                                "Ad Shield Off"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    val shieldColor = when {
+                        isIncognito -> IncognitoAccent
+                        adBlockEnabled -> MintSecure
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(shieldColor)
+                    )
+                    Icon(
+                        imageVector = if (isIncognito) Icons.Rounded.PrivacyTip else Icons.Rounded.Shield,
+                        contentDescription = null,
+                        tint = shieldColor,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = if (isIncognito) {
+                            "Stealth · ${adBlockStats.totalBlocked}"
+                        } else if (adBlockEnabled) {
+                            "Shield · ${adBlockStats.totalBlocked}"
+                        } else {
+                            "Shield Off"
+                        },
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
                 }
 
-                IphoneLiquidGlassPill(
-                    accentGlow = true,
-                    modifier = Modifier
-                        .testTag("home_reviews_pill")
-                        .onGloballyPositioned { reviewsPillCenter = it.boundsInRoot().center }
-                        .clickable(onClick = {
-                            sakugaVfx?.triggerChipAccent(reviewsPillCenter)
-                            onOpenReviews()
-                        })
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .testTag("home_reviews_pill")
+                            .onGloballyPositioned { reviewsPillCenter = it.boundsInRoot().center }
+                            .shadow(
+                                elevation = if (glass.isDark) 0.dp else 2.dp,
+                                shape = RoundedCornerShape(50),
+                                ambientColor = Color.Black.copy(alpha = 0.05f),
+                                spotColor = Color.Black.copy(alpha = 0.07f)
+                            )
+                            .clip(RoundedCornerShape(50))
+                            .background(glass.glassSurface)
+                            .border(0.85.dp, glass.glassBorderTop, RoundedCornerShape(50))
+                            .clickable {
+                                sakugaVfx?.triggerChipAccent(reviewsPillCenter)
+                                onOpenReviews()
+                            }
+                            .padding(horizontal = 11.dp, vertical = 7.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Star,
                             contentDescription = null,
                             tint = AmberWarning,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "4.9 ★ Reviews",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "4.9",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .shadow(
+                                elevation = if (glass.isDark) 0.dp else 2.dp,
+                                shape = CircleShape,
+                                ambientColor = Color.Black.copy(alpha = 0.05f),
+                                spotColor = Color.Black.copy(alpha = 0.07f)
+                            )
+                            .clip(CircleShape)
+                            .background(glass.glassSurface)
+                            .border(0.85.dp, glass.glassBorderTop, CircleShape)
+                            .clickable(onClick = onOpenAccount)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AccountCircle,
+                            contentDescription = "Account",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(34.dp))
 
-            // Primary iPhone Liquid Glass Search Capsule on Home
-            IphoneLiquidGlassPill(
-                accentGlow = true,
-                modifier = Modifier.fillMaxWidth()
+            // ─── 2. Flagship Calm Brand Mark (No cheap pulsing neon!) ───
+            val emblemShape = RoundedCornerShape(22.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(72.dp)
+                    .shadow(
+                        elevation = if (glass.isDark) 14.dp else 10.dp,
+                        shape = emblemShape,
+                        ambientColor = Color.Black.copy(alpha = if (glass.isDark) 0.45f else 0.10f),
+                        spotColor = Color.Black.copy(alpha = if (glass.isDark) 0.40f else 0.09f)
+                    )
+                    .clip(emblemShape)
+                    .background(
+                        Brush.verticalGradient(
+                            if (isIncognito) listOf(Color(0xFF211A30), Color(0xFF120E1C))
+                            else if (glass.isDark) listOf(Color(0xFF1B1F29), Color(0xFF101319))
+                            else listOf(Color(0xFFFFFFFF), Color(0xFFEDF1F7))
+                        )
+                    )
+                    .border(
+                        width = 0.95.dp,
+                        color = if (isIncognito) IncognitoAccent.copy(alpha = 0.55f) else glass.glassBorderTop,
+                        shape = emblemShape
+                    )
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                if (isIncognito) {
+                    Icon(
+                        imageVector = Icons.Rounded.VisibilityOff,
+                        contentDescription = stringResource(R.string.cd_nova_logo),
+                        tint = IncognitoAccent,
+                        modifier = Modifier.size(34.dp)
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_nova_icon_fg),
+                        contentDescription = stringResource(R.string.cd_nova_logo),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = if (isIncognito) "PRIVATE VAULT" else "NOVA",
+                fontFamily = SpaceGroteskFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 28.sp,
+                letterSpacing = if (isIncognito) 3.sp else 7.sp,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = if (isIncognito) "Zero trace private browsing" else "Searching with ${searchEngine.displayName}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // ─── 3. Flagship Single Hero Search Capsule (Clean Icons!) ───
+            val searchShape = RoundedCornerShape(28.dp)
+            val searchBorderColor = if (searchFocused) {
+                (if (isIncognito) IncognitoAccent else MaterialTheme.colorScheme.primary).copy(alpha = 0.72f)
+            } else {
+                glass.glassBorderTop
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .shadow(
+                        elevation = if (glass.isDark) 0.dp else if (searchFocused) 6.dp else 3.dp,
+                        shape = searchShape,
+                        ambientColor = Color.Black.copy(alpha = 0.06f),
+                        spotColor = Color.Black.copy(alpha = 0.08f)
+                    )
+                    .clip(searchShape)
+                    .background(glass.glassSurface)
+                    .border(
+                        width = if (searchFocused) 1.35.dp else 0.95.dp,
+                        color = searchBorderColor,
+                        shape = searchShape
+                    )
+                    .padding(start = 10.dp, end = 8.dp)
+            ) {
+                // Crisp tinted circular search icon badge
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 56.dp)
-                        .padding(start = 16.dp, end = 6.dp, top = 3.dp, bottom = 3.dp)
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(secondaryAccent.copy(alpha = if (glass.isDark) 0.14f else 0.10f))
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = glass.accentStart,
-                        modifier = Modifier.size(22.dp)
+                        tint = if (isIncognito) IncognitoAccent else secondaryAccent,
+                        modifier = Modifier.size(19.dp)
                     )
+                }
 
-                    Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
-                    val typewriter = rememberSakugaTypewriterTracker(homeQuery.text)
+                val typewriter = rememberSakugaTypewriterTracker(homeQuery.text)
 
-                    Box(
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        if (homeQuery.text.isEmpty()) {
-                            Text(
-                                text = if (isIncognito) {
-                                    "Search privately via ${searchEngine.displayName}"
-                                } else {
-                                    "Search ${searchEngine.displayName} or type URL"
-                                },
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = homeQuery,
-                            onValueChange = { next ->
-                                typewriter.onValueChange(previousText = homeQuery.text, next = next)
-                                homeQuery = next
-                            },
-                            onTextLayout = { typewriter.onTextLayout(it) },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = MaterialTheme.colorScheme.onSurface
-                            ),
-                            cursorBrush = SolidColor(glass.accentStart),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = { submitHomeSearch() },
-                                onGo = { submitHomeSearch() },
-                                onDone = { submitHomeSearch() }
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onGloballyPositioned { typewriter.onPositioned(it) }
-                                .testTag("home_search_input")
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (homeQuery.text.isEmpty()) {
+                        Text(
+                            text = if (isIncognito) "Private search or URL..." else "Search or enter URL...",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    BasicTextField(
+                        value = homeQuery,
+                        onValueChange = { next ->
+                            typewriter.onValueChange(previousText = homeQuery.text, next = next)
+                            homeQuery = next
+                        },
+                        onTextLayout = { typewriter.onTextLayout(it) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = { submitHomeSearch() },
+                            onGo = { submitHomeSearch() },
+                            onDone = { submitHomeSearch() }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { searchFocused = it.isFocused }
+                            .onGloballyPositioned { typewriter.onPositioned(it) }
+                            .testTag("home_search_input")
+                    )
+                }
 
-                    if (homeQuery.text.isNotEmpty()) {
-                        GlassIconButton(
-                            icon = Icons.Rounded.Close,
+                if (homeQuery.text.isNotEmpty()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable { homeQuery = TextFieldValue("") }
+                            .testTag("home_search_clear")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.cd_clear_search),
-                            onClick = { homeQuery = TextFieldValue("") },
-                            iconSize = 18.dp,
-                            testTagName = "home_search_clear"
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
                         )
-                        GlassIconButton(
-                            icon = Icons.Rounded.Search,
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable { submitHomeSearch() }
+                            .testTag("home_search_submit")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                             contentDescription = stringResource(R.string.cd_search),
-                            onClick = { submitHomeSearch() },
-                            active = true,
-                            testTagName = "home_search_submit"
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(19.dp)
                         )
-                    } else {
-                        GlassIconButton(
-                            icon = Icons.Rounded.QrCodeScanner,
+                    }
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable(onClick = onOpenQrScanner)
+                            .testTag("home_qr_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QrCodeScanner,
                             contentDescription = stringResource(R.string.cd_qr_scan),
-                            onClick = onOpenQrScanner,
-                            tint = glass.accentStart,
-                            testTagName = "home_qr_button"
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
 
-            // Enhanced Incognito Stealth Protection Deck
+            // ─── 4. Incognito Stealth Protection Deck (Kept intact!) ───
             if (isIncognito) {
                 Spacer(modifier = Modifier.height(18.dp))
                 LiquidGlassSurface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(20.dp),
                     strong = true,
                     accentBorder = true,
                     modifier = Modifier.fillMaxWidth()
@@ -529,116 +593,146 @@ fun NovaHomeScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(26.dp))
+
+            // ─── 5. Clean Symmetric 4-Column Quick Tools (Zero Side Clipping!) ───
+            val vpnChipActive = onionVpnState.isConnected ||
+                vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN
+            val vpnChipLabel = when {
+                onionVpnState.status == OnionVpnStatus.CONNECTED ->
+                    "${onionVpnState.selectedCountryFlag} ${onionVpnState.selectedCountryCode}"
+                onionVpnState.isBusy -> "Connecting"
+                vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN -> "VPN On"
+                else -> "VPN"
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Quick Action Chips Row with soft frosted blur edge dissolve on sideways scroll
-            LiquidEdgeBlurLazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                edgeFadeWidth = 40.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                item {
-                    GlassPillChip(
-                        label = "Incognito",
-                        icon = Icons.Rounded.PrivacyTip,
-                        active = isIncognito,
-                        onClick = onOpenIncognitoTab,
-                        testTagName = "chip_incognito"
-                    )
-                }
-                item {
-                    val vpnChipActive = onionVpnState.isConnected ||
-                        vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN
-                    val vpnChipLabel = when {
-                        onionVpnState.status == OnionVpnStatus.CONNECTED ->
-                            "${onionVpnState.selectedCountryFlag} VPN ${onionVpnState.selectedCountryCode}"
-                        onionVpnState.isBusy ->
-                            "${onionVpnState.selectedCountryFlag} Connecting..."
-                        vpnState.status == VpnConnectionStatus.CONNECTED_LOCAL_TUN ->
-                            "VPN TUN On"
-                        else -> "VPN"
-                    }
-                    GlassPillChip(
-                        label = vpnChipLabel,
-                        icon = Icons.Rounded.VpnLock,
-                        active = vpnChipActive,
-                        onClick = onOpenVpn,
-                        testTagName = "chip_vpn"
-                    )
-                }
-                item {
-                    GlassPillChip(
-                        label = "Ad Shield",
-                        icon = Icons.Rounded.Shield,
-                        active = adBlockEnabled,
-                        onClick = onOpenAdBlock,
-                        testTagName = "chip_adblock"
-                    )
-                }
-                item {
-                    GlassPillChip(
-                        label = "Downloads",
-                        icon = Icons.Rounded.Download,
-                        onClick = onOpenDownloads,
-                        testTagName = "chip_downloads"
-                    )
-                }
-                item {
-                    GlassPillChip(
-                        label = "Bookmarks",
-                        icon = Icons.Rounded.Bookmarks,
-                        onClick = onOpenBookmarks,
-                        testTagName = "chip_bookmarks"
-                    )
-                }
-                item {
-                    GlassPillChip(
-                        label = "History",
-                        icon = Icons.Rounded.History,
-                        onClick = onOpenHistory,
-                        testTagName = "chip_history"
-                    )
-                }
-                item {
-                    GlassPillChip(
-                        label = "Notes",
-                        icon = Icons.Rounded.EditNote,
-                        onClick = onOpenNotes,
-                        testTagName = "chip_notes"
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(
-                        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
-                    )
-                    .padding(horizontal = 18.dp)
-            ) {
 
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Start,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
+            ) {
+                QuickToolCard(
+                    icon = Icons.Rounded.PrivacyTip,
+                    label = "Incognito",
+                    accent = IncognitoAccent,
+                    active = isIncognito,
+                    onClick = onOpenIncognitoTab,
+                    testTagName = "chip_incognito",
+                    modifier = Modifier.weight(1f)
+                )
+                QuickToolCard(
+                    icon = Icons.Rounded.VpnLock,
+                    label = vpnChipLabel,
+                    accent = secondaryAccent,
+                    active = vpnChipActive,
+                    onClick = onOpenVpn,
+                    testTagName = "chip_vpn",
+                    modifier = Modifier.weight(1f)
+                )
+                QuickToolCard(
+                    icon = Icons.Rounded.Shield,
+                    label = "Ad Shield",
+                    accent = MintSecure,
+                    active = adBlockEnabled,
+                    onClick = onOpenAdBlock,
+                    testTagName = "chip_adblock",
+                    modifier = Modifier.weight(1f)
+                )
+                QuickToolCard(
+                    icon = Icons.Rounded.Download,
+                    label = "Downloads",
+                    accent = primaryAccent,
+                    active = false,
+                    onClick = onOpenDownloads,
+                    testTagName = "chip_downloads",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                QuickToolCard(
+                    icon = Icons.Rounded.Bookmarks,
+                    label = "Bookmarks",
+                    accent = primaryAccent,
+                    active = false,
+                    onClick = onOpenBookmarks,
+                    testTagName = "chip_bookmarks",
+                    modifier = Modifier.weight(1f)
+                )
+                QuickToolCard(
+                    icon = Icons.Rounded.History,
+                    label = "History",
+                    accent = secondaryAccent,
+                    active = false,
+                    onClick = onOpenHistory,
+                    testTagName = "chip_history",
+                    modifier = Modifier.weight(1f)
+                )
+                QuickToolCard(
+                    icon = Icons.Rounded.EditNote,
+                    label = "Notes",
+                    accent = primaryAccent,
+                    active = false,
+                    onClick = onOpenNotes,
+                    testTagName = "chip_notes",
+                    modifier = Modifier.weight(1f)
+                )
+                QuickToolCard(
+                    icon = Icons.Rounded.QrCodeScanner,
+                    label = "Scan QR",
+                    accent = secondaryAccent,
+                    active = false,
+                    onClick = onOpenQrScanner,
+                    testTagName = "chip_qr",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(26.dp))
+
+            // ─── 6. Quick Launch Shortcuts Card ───
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp)
             ) {
                 Text(
                     text = "Quick Launch",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onBackground
                 )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(glass.glassSurface)
+                        .border(0.8.dp, glass.glassBorderTop, RoundedCornerShape(50))
+                        .clickable { showAddShortcutDialog = true }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = secondaryAccent,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Add",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Responsive Adaptive Shortcuts Grid
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val columns = when {
                     maxWidth >= 560.dp -> 5
@@ -661,14 +755,14 @@ fun NovaHomeScreen(
                                 val index = r * columns + c
                                 if (index < shortcuts.size) {
                                     val item = shortcuts[index]
-                                    ShortcutGlassTile(
+                                    ShortcutCleanTile(
                                         shortcut = item,
                                         onClick = { onNavigate(item.url) },
                                         onLongClick = { shortcutToDelete = item },
                                         modifier = Modifier.weight(1f)
                                     )
                                 } else if (index == shortcuts.size) {
-                                    AddShortcutGlassTile(
+                                    AddShortcutCleanTile(
                                         onClick = { showAddShortcutDialog = true },
                                         modifier = Modifier.weight(1f)
                                     )
@@ -682,7 +776,7 @@ fun NovaHomeScreen(
             }
 
             if (!isIncognito && !adsDisabledForever && homeAdController != null) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(18.dp))
                 NovaHomeSponsoredBanner(
                     controller = homeAdController,
                     isIncognito = false,
@@ -702,7 +796,6 @@ fun NovaHomeScreen(
                     onDismiss = onDismissHomeAd,
                     onAdClick = onNavigate
                 )
-            }
             }
         }
     }
@@ -789,6 +882,79 @@ fun NovaHomeScreen(
 }
 
 @Composable
+private fun QuickToolCard(
+    icon: ImageVector,
+    label: String,
+    accent: Color,
+    active: Boolean,
+    onClick: () -> Unit,
+    testTagName: String,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalNovaGlassColors.current
+    val haptic = LocalHapticFeedback.current
+    val sakugaVfx = LocalSakugaVfx.current
+    var center by remember { mutableStateOf(Offset.Zero) }
+    val shape = RoundedCornerShape(15.dp)
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .testTag(testTagName)
+            .onGloballyPositioned { center = it.boundsInRoot().center }
+            .shadow(
+                elevation = if (glass.isDark) 0.dp else 2.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.04f),
+                spotColor = Color.Black.copy(alpha = 0.06f)
+            )
+            .clip(shape)
+            .background(
+                if (active) accent.copy(alpha = if (glass.isDark) 0.14f else 0.10f)
+                else glass.glassSurface
+            )
+            .border(
+                width = if (active) 1.dp else 0.8.dp,
+                color = if (active) accent.copy(alpha = 0.55f) else glass.glassBorderTop,
+                shape = shape
+            )
+            .clickable {
+                sakugaVfx?.triggerChipAccent(center)
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(vertical = 10.dp, horizontal = 4.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(accent.copy(alpha = if (glass.isDark) 0.14f else 0.11f))
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.5.sp,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
 private fun StealthBadgeCell(
     icon: ImageVector,
     label: String,
@@ -824,12 +990,13 @@ private fun StealthBadgeCell(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ShortcutGlassTile(
+private fun ShortcutCleanTile(
     shortcut: ShortcutEntity,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val glass = LocalNovaGlassColors.current
     val accent = remember(shortcut.accentHex) {
         runCatching { Color(android.graphics.Color.parseColor(shortcut.accentHex)) }
             .getOrDefault(Color(0xFF38BDF8))
@@ -841,7 +1008,7 @@ private fun ShortcutGlassTile(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.87f else 1f,
+        targetValue = if (isPressed) 0.89f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
             stiffness = Spring.StiffnessMedium
@@ -849,6 +1016,7 @@ private fun ShortcutGlassTile(
         label = "shortcut_scale"
     )
     val (tileSqX, tileSqY) = sakugaSquashScale(scale, wideFactor = 0.45f)
+    val tileShape = RoundedCornerShape(16.dp)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -859,7 +1027,7 @@ private fun ShortcutGlassTile(
                 scaleX = tileSqX
                 scaleY = tileSqY
             }
-            .clip(RoundedCornerShape(18.dp))
+            .clip(tileShape)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -875,29 +1043,32 @@ private fun ShortcutGlassTile(
             )
             .padding(vertical = 4.dp)
     ) {
-        LiquidGlassSurface(
-            shape = RoundedCornerShape(18.dp),
-            elevation = 4.dp,
-            modifier = Modifier.size(56.dp)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(56.dp)
+                .shadow(
+                    elevation = if (glass.isDark) 0.dp else 2.dp,
+                    shape = tileShape,
+                    ambientColor = Color.Black.copy(alpha = 0.05f),
+                    spotColor = Color.Black.copy(alpha = 0.07f)
+                )
+                .clip(tileShape)
+                .background(glass.glassSurface)
+                .border(0.9.dp, glass.glassBorderTop, tileShape)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                accent.copy(alpha = 0.28f),
-                                Color.Transparent
-                            )
-                        )
-                    )
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = if (glass.isDark) 0.18f else 0.13f))
             ) {
                 Text(
                     text = initial,
-                    style = MaterialTheme.typography.titleLarge.copy(
+                    style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp
+                        fontSize = 16.sp
                     ),
                     color = accent
                 )
@@ -916,7 +1087,7 @@ private fun ShortcutGlassTile(
 }
 
 @Composable
-private fun AddShortcutGlassTile(
+private fun AddShortcutCleanTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -925,13 +1096,14 @@ private fun AddShortcutGlassTile(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.88f else 1f,
+        targetValue = if (isPressed) 0.90f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
         ),
         label = "add_shortcut_scale"
     )
+    val tileShape = RoundedCornerShape(16.dp)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -941,7 +1113,7 @@ private fun AddShortcutGlassTile(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(18.dp))
+            .clip(tileShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -952,19 +1124,20 @@ private fun AddShortcutGlassTile(
             )
             .padding(vertical = 4.dp)
     ) {
-        LiquidGlassSurface(
-            shape = RoundedCornerShape(18.dp),
-            elevation = 2.dp,
-            modifier = Modifier.size(56.dp)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(56.dp)
+                .clip(tileShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(0.85.dp, glass.glassBorderTop, tileShape)
         ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = "Add shortcut",
-                    tint = glass.accentStart,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = "Add shortcut",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(

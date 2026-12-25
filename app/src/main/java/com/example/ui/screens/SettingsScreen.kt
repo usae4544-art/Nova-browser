@@ -234,8 +234,8 @@ fun SettingsScreen(
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            pkg.versionName ?: "1.0.18"
-        }.getOrDefault("1.0.18")
+            pkg.versionName ?: "1.0.19"
+        }.getOrDefault("1.0.19")
     }
 
     DisposableEffect(lifecycleOwner) {

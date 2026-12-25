@@ -1898,8 +1898,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 @Suppress("DEPRECATION")
                 ctx.packageManager.getPackageInfo(ctx.packageName, 0)
             }
-            info.versionName ?: "1.0.18"
-        }.getOrDefault("1.0.18")
+            info.versionName ?: "1.0.19"
+        }.getOrDefault("1.0.19")
     }
 
     fun checkForAppUpdates(silent: Boolean = false) {

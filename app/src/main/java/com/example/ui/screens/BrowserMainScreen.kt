@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,11 +48,13 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -269,14 +272,17 @@ fun BrowserMainScreen(
         fullscreenVideoView == null &&
         (activeTab.isHome || !barsHiddenByScroll || expandCompactScrolledBars || isOmniboxFocused || findInPage.isActive)
 
-    // Keep top search bar anchored cleanly whenever enabled so fixed-header sites (YouTube/Google)
-    // never jump or slide behind the top capsule during scrolling.
+    // Hide the duplicate top omnibox on NOVA Home (Home has its own hero search capsule).
+    // Always show it on live websites, when focused, or during Find-in-Page.
     val showTopCapsule = !isFullscreenMode &&
         fullscreenVideoView == null &&
-        (settings.showTopBar || isOmniboxFocused || findInPage.isActive)
+        ((!activeTab.isHome && settings.showTopBar) || isOmniboxFocused || findInPage.isActive)
     val showBottomCapsule = barsVisible && !isImeVisible && settings.showBottomBar
     val showCompactScrollBadge = false
     val isCompactWindowWidth = LocalConfiguration.current.screenWidthDp < 360
+    val statusBarTopPadding = WindowInsets.statusBars.union(WindowInsets.captionBar)
+        .asPaddingValues()
+        .calculateTopPadding()
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (activeTab.isHome || hasOverlayOpen || hideWebContent) {
@@ -343,7 +349,7 @@ fun BrowserMainScreen(
                         vpnState = vpnState,
                         onionVpnState = onionVpnState,
                         chromiumInfo = chromiumInfo,
-                        topContentPadding = if (isFullscreenMode || !settings.showTopBar) 16.dp else 72.dp,
+                        topContentPadding = statusBarTopPadding + if (isOmniboxFocused || findInPage.isActive) 62.dp else 10.dp,
                         bottomContentPadding = if (isFullscreenMode || isImeVisible || !settings.showBottomBar) 16.dp else 92.dp,
                         onNavigate = onNavigate,
                         onAddShortcut = onAddShortcut,
@@ -796,40 +802,60 @@ private fun TopLiquidOmnibox(
     onQrClick: () -> Unit
 ) {
     val glass = LocalNovaGlassColors.current
-    IphoneLiquidGlassPill(
-        accentGlow = true,
-        modifier = Modifier.fillMaxWidth()
+    val pillShape = RoundedCornerShape(50)
+    val activeAccent = if (activeTab.isIncognito) glass.accentStart else glass.accentEnd
+    val borderColor = if (isFocused) {
+        (if (activeTab.isIncognito) glass.accentStart else MaterialTheme.colorScheme.primary).copy(alpha = 0.65f)
+    } else {
+        glass.glassBorderTop
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(pillShape)
+            .background(glass.glassSurfaceStrong)
+            .border(width = if (isFocused) 1.25.dp else 0.9.dp, color = borderColor, shape = pillShape)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 44.dp)
-                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                    .height(48.dp)
+                    .padding(horizontal = 7.dp)
             ) {
                 val (secIcon, secTint) = when {
+                    isFocused && omniboxValue.text.isNotEmpty() -> Icons.Rounded.Search to MaterialTheme.colorScheme.onSurfaceVariant
                     activeTab.isIncognito -> Icons.Rounded.PrivacyTip to glass.accentStart
                     activeTab.securityState == PageSecurityState.CERT_ERROR -> Icons.Rounded.Warning to CoralDanger
                     activeTab.securityState == PageSecurityState.INSECURE_HTTP -> Icons.Rounded.Warning to AmberWarning
                     activeTab.securityState == PageSecurityState.SECURE_HTTPS -> Icons.Rounded.Lock to MintSecure
-                    else -> Icons.Rounded.Shield to if (adBlockEnabled) MintSecure else MaterialTheme.colorScheme.onSurfaceVariant
+                    else -> Icons.Rounded.Shield to if (adBlockEnabled) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant
                 }
 
-                GlassIconButton(
-                    icon = secIcon,
-                    contentDescription = stringResource(R.string.cd_shield),
-                    onClick = onShieldClick,
-                    tint = secTint,
-                    iconSize = 20.dp,
-                    testTagName = "omnibox_shield_button"
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(secTint.copy(alpha = if (glass.isDark) 0.14f else 0.11f))
+                        .clickable(onClick = onShieldClick)
+                        .testTag("omnibox_shield_button")
+                ) {
+                    Icon(
+                        imageVector = secIcon,
+                        contentDescription = stringResource(R.string.cd_shield),
+                        tint = secTint,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
 
                 Box(
                     contentAlignment = Alignment.CenterStart,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 4.dp)
+                        .padding(horizontal = 10.dp)
                 ) {
                     if (!isFocused && activeTab.isHome) {
                         Text(
@@ -842,7 +868,7 @@ private fun TopLiquidOmnibox(
                     } else if (!isFocused && !activeTab.isHome) {
                         Text(
                             text = UrlResolver.displayHostOrTitle(activeTab.url, activeTab.title),
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -863,7 +889,7 @@ private fun TopLiquidOmnibox(
                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                             color = MaterialTheme.colorScheme.onSurface
                         ),
-                        cursorBrush = SolidColor(glass.accentStart),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(
                             onGo = { onSubmit() },
@@ -875,7 +901,7 @@ private fun TopLiquidOmnibox(
                                 contentAlignment = Alignment.CenterStart,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 44.dp)
+                                    .defaultMinSize(minHeight = 40.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -888,7 +914,7 @@ private fun TopLiquidOmnibox(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 44.dp)
+                            .defaultMinSize(minHeight = 40.dp)
                             .onFocusChanged { onFocusChanged(it.isFocused) }
                             .testTag("omnibox_input")
                     )
@@ -896,39 +922,77 @@ private fun TopLiquidOmnibox(
 
                 if (isFocused) {
                     if (omniboxValue.text.isNotEmpty()) {
-                        GlassIconButton(
-                            icon = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.cd_clear_search),
-                            onClick = onClear,
-                            iconSize = 18.dp,
-                            testTagName = "omnibox_clear_button"
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onClear)
+                                .testTag("omnibox_clear_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_clear_search),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable(onClick = onSubmit)
+                            .testTag("omnibox_search_button")
+                    ) {
+                        Icon(
+                            imageVector = if (omniboxValue.text.isNotEmpty()) {
+                                Icons.AutoMirrored.Rounded.ArrowForward
+                            } else {
+                                Icons.Rounded.Search
+                            },
+                            contentDescription = stringResource(R.string.cd_search),
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                    GlassIconButton(
-                        icon = Icons.Rounded.Search,
-                        contentDescription = stringResource(R.string.cd_search),
-                        onClick = onSubmit,
-                        active = true,
-                        iconSize = 20.dp,
-                        testTagName = "omnibox_search_button"
-                    )
                 } else if (activeTab.isHome) {
-                    GlassIconButton(
-                        icon = Icons.Rounded.QrCodeScanner,
-                        contentDescription = stringResource(R.string.cd_qr_scan),
-                        onClick = onQrClick,
-                        tint = glass.accentStart,
-                        iconSize = 20.dp,
-                        testTagName = "omnibox_qr_button"
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable(onClick = onQrClick)
+                            .testTag("omnibox_qr_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QrCodeScanner,
+                            contentDescription = stringResource(R.string.cd_qr_scan),
+                            tint = glass.accentStart,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
                 } else {
-                    GlassIconButton(
-                        icon = if (activeTab.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
-                        contentDescription = if (activeTab.isLoading) stringResource(R.string.cd_stop) else stringResource(R.string.cd_refresh),
-                        onClick = onReloadOrStop,
-                        iconSize = 20.dp,
-                        testTagName = "omnibox_reload_button"
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable(onClick = onReloadOrStop)
+                            .testTag("omnibox_reload_button")
+                    ) {
+                        Icon(
+                            imageVector = if (activeTab.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                            contentDescription = if (activeTab.isLoading) stringResource(R.string.cd_stop) else stringResource(R.string.cd_refresh),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
                 }
             }
 
@@ -936,7 +1000,7 @@ private fun TopLiquidOmnibox(
                 LiquidProgressBar(
                     progress = activeTab.progress / 100f,
                     modifier = Modifier
-                        .padding(horizontal = 14.dp)
+                        .padding(horizontal = 16.dp)
                         .testTag("omnibox_progress")
                 )
             }
