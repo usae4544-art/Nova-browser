@@ -67,7 +67,14 @@ data class TabWebEventCallbacks(
     val onGoogleWebAuthChanged: (isSignedIn: Boolean, email: String?, displayName: String?) -> Unit = { _, _, _ -> },
     val onPopupBlocked: (blockedHost: String) -> Unit = {},
     val onPopupPermissionRequested: (tabId: String, targetUrl: String, targetHost: String) -> Unit = { _, _, _ -> },
-    val onMediaPlaybackChanged: (tabId: String, host: String, title: String, playing: Boolean) -> Unit = { _, _, _, _ -> }
+    val onMediaPlaybackChanged: (
+        tabId: String,
+        host: String,
+        title: String,
+        playing: Boolean,
+        positionMs: Long,
+        durationMs: Long
+    ) -> Unit = { _, _, _, _, _, _ -> }
 )
 
 data class BackNavResult(
@@ -95,6 +102,8 @@ class TabWebViewManager(
     private val sessionDeniedPopupHosts = ConcurrentHashMap.newKeySet<String>()
     private val appliedSettingsCache = ConcurrentHashMap<String, Pair<BrowserSettings, Boolean>>()
     private val activeAudioTabs = ConcurrentHashMap<String, Pair<String, String>>()
+    private val lastMediaProgress = ConcurrentHashMap<String, Triple<Boolean, Long, Long>>()
+    private var lastActiveAudioTabId: String? = null
     private val allowedAudioHosts = ConcurrentHashMap.newKeySet<String>()
     private val deniedAudioHosts = ConcurrentHashMap.newKeySet<String>()
     private var callbacks: TabWebEventCallbacks? = null
@@ -208,9 +217,51 @@ class TabWebViewManager(
     }
 
     fun getActiveAllowedPlayingMedia(): Pair<String, String>? {
+        val id = lastActiveAudioTabId
+        if (id != null) {
+            activeAudioTabs[id]?.let { entry ->
+                if (isBackgroundAudioAllowedForHost(entry.first)) return entry
+            }
+        }
         return activeAudioTabs.values.firstOrNull { (host, _) ->
             isBackgroundAudioAllowedForHost(host)
         }
+    }
+
+    fun getActiveMediaProgress(): Triple<Boolean, Long, Long> {
+        val id = lastActiveAudioTabId ?: activeAudioTabs.keys.firstOrNull()
+        return if (id != null) lastMediaProgress[id] ?: Triple(false, 0L, 0L)
+        else Triple(false, 0L, 0L)
+    }
+
+    fun toggleMediaPlayback(play: Boolean) {
+        val targetId = lastActiveAudioTabId ?: activeAudioTabs.keys.firstOrNull()
+        val wv = if (targetId != null) synchronized(webViewLock) { webViews[targetId] } else null
+        if (wv != null) {
+            val js = if (play) {
+                "window.__novaManualPaused=false;var ms=document.querySelectorAll('video,audio');for(var i=0;i<ms.length;i++){var m=ms[i];if(!m.ended&&(!m.muted||ms.length===1)){try{var p=m.play();if(p&&p.catch)p.catch(function(){});}catch(e){}break;}}"
+            } else {
+                "window.__novaManualPaused=true;document.querySelectorAll('video,audio').forEach(function(m){try{if(!m.paused)m.pause();}catch(e){}});"
+            }
+            mainHandler.post { runCatching { wv.evaluateJavascript(js, null) } }
+        } else if (!play) {
+            pauseAllMediaPlayback()
+        }
+    }
+
+    fun seekMediaBy(deltaSeconds: Int) {
+        val targetId = lastActiveAudioTabId ?: activeAudioTabs.keys.firstOrNull() ?: return
+        val wv = synchronized(webViewLock) { webViews[targetId] } ?: return
+        val js = "(function(){var ms=document.querySelectorAll('video,audio');for(var i=0;i<ms.length;i++){var m=ms[i];if(!m.paused||m.currentTime>0){var d=isFinite(m.duration)&&m.duration>0?m.duration:1e9;m.currentTime=Math.max(0,Math.min(d,m.currentTime+($deltaSeconds)));break;}}})();"
+        mainHandler.post { runCatching { wv.evaluateJavascript(js, null) } }
+    }
+
+    fun seekMediaToMs(positionMs: Long) {
+        val targetId = lastActiveAudioTabId ?: activeAudioTabs.keys.firstOrNull() ?: return
+        val wv = synchronized(webViewLock) { webViews[targetId] } ?: return
+        val targetSec = (positionMs / 1000.0).coerceAtLeast(0.0)
+        val js = "(function(){var ms=document.querySelectorAll('video,audio');for(var i=0;i<ms.length;i++){var m=ms[i];if(!m.paused||m.currentTime>0||ms.length===1){var d=isFinite(m.duration)&&m.duration>0?m.duration:1e9;m.currentTime=Math.max(0,Math.min(d,$targetSec));break;}}})();"
+        mainHandler.post { runCatching { wv.evaluateJavascript(js, null) } }
     }
 
     fun pauseAllMediaPlayback() {
@@ -223,6 +274,8 @@ class TabWebViewManager(
             }
         }
         activeAudioTabs.clear()
+        lastActiveAudioTabId = null
+        lastMediaProgress.clear()
     }
 
     private fun shouldKeepBackgroundPlaybackForTab(tabId: String): Boolean {
@@ -479,40 +532,42 @@ class TabWebViewManager(
     }
 
     /**
-     * Marks the current WebView history index as the floor when user returns to NOVA Home,
-     * so future navigations from Home go back to Home rather than pre-Home pages.
+     * Records the current WebView history index only as a pending Home floor;
+     * the actual floor commits strictly when a new webpage starts/finishes loading from Home,
+     * preventing corrupted Back floors on cancelled, failed, or SPA navigations.
      */
     fun markHomeAnchor(tabId: String) {
         val wv = synchronized(webViewLock) { webViews[tabId] } ?: return
         val historyList = wv.copyBackForwardList()
-        homeAnchorIndices[tabId] = historyList.currentIndex + 1
+        // Safe non-destructive pending marker — committed when a fresh navigation starts
+        homeAnchorIndices[tabId] = historyList.currentIndex.coerceAtLeast(0)
         pendingHomeAnchorTabs.add(tabId)
         awaitingHomeCommitTabs.remove(tabId)
     }
 
     fun canGoBackSmart(tabId: String): Boolean {
         val wv = synchronized(webViewLock) { webViews[tabId] } ?: return false
-        return findPreviousDistinctHistoryIndex(wv, tabId) != null
+        return findPreviousDistinctHistoryIndex(wv, tabId) != null || wv.canGoBack()
     }
 
     /**
-     * Navigates back inside the active website first, skipping about:blank and
-     * redirect-duplicate entries so Back always lands on the previous real webpage.
+     * Navigates back inside the active website first, preserving query params (e.g. YouTube ?v=...),
+     * skipping only true about:blank or exact duplicate redirect URLs.
      */
     fun goBackSmart(tabId: String): BackNavResult {
         val wv = synchronized(webViewLock) { webViews[tabId] } ?: return BackNavResult(handled = false)
         val historyList = wv.copyBackForwardList()
         val currentIndex = historyList.currentIndex
+        val floor = (homeAnchorIndices[tabId] ?: 0).coerceAtLeast(0)
         val targetIndex = findPreviousDistinctHistoryIndex(wv, tabId)
 
-        if (targetIndex != null && currentIndex >= 0) {
+        if (targetIndex != null && currentIndex >= 0 && targetIndex < currentIndex) {
             val steps = targetIndex - currentIndex
             val targetItem = historyList.getItemAtIndex(targetIndex)
             val targetUrl = targetItem?.url.orEmpty()
             val targetTitle = targetItem?.title.orEmpty()
             currentPageUrls[tabId] = targetUrl
             wv.goBackOrForward(steps)
-            val floor = homeAnchorIndices[tabId] ?: 0
             return BackNavResult(
                 handled = true,
                 targetUrl = targetUrl,
@@ -522,15 +577,16 @@ class TabWebViewManager(
             )
         }
 
-        // Fallback if WebView has internal SPA history state not reflected by distinct URLs
-        val floor = homeAnchorIndices[tabId] ?: 0
-        if (wv.canGoBack() && currentIndex > floor) {
+        // Reliable fallback for SPA pushState history entries (YouTube, video sites, feeds)
+        if (wv.canGoBack() && (currentIndex > floor || floor == 0)) {
             wv.goBack()
+            val prevIdx = (currentIndex - 1).coerceAtLeast(0)
+            val fallbackItem = if (prevIdx < historyList.size) historyList.getItemAtIndex(prevIdx) else null
             return BackNavResult(
                 handled = true,
-                targetUrl = wv.url.orEmpty(),
-                targetTitle = wv.title.orEmpty(),
-                canGoBackAfter = (currentIndex - 1) > floor,
+                targetUrl = fallbackItem?.url.orEmpty().ifBlank { wv.url.orEmpty() },
+                targetTitle = fallbackItem?.title.orEmpty().ifBlank { wv.title.orEmpty() },
+                canGoBackAfter = prevIdx > floor,
                 canGoForwardAfter = true
             )
         }
@@ -543,17 +599,16 @@ class TabWebViewManager(
         val currentIndex = list.currentIndex
         if (currentIndex <= 0) return null
 
-        val floor = (homeAnchorIndices[tabId] ?: 0).coerceAtLeast(0)
+        val floor = (homeAnchorIndices[tabId] ?: 0).coerceAtLeast(0).coerceAtMost(currentIndex)
         val currentUrl = normalizeUrlForCompare(list.currentItem?.url ?: wv.url)
-        val currentTitle = list.currentItem?.title.orEmpty()
 
         for (i in (currentIndex - 1) downTo floor) {
             val item = list.getItemAtIndex(i) ?: continue
             val candidate = item.url.orEmpty()
             if (candidate.isBlank() || candidate.equals("about:blank", ignoreCase = true)) continue
             val normalizedCandidate = normalizeUrlForCompare(candidate)
-            // Skip instant http->https or trailing-slash redirect duplicates of the current page
-            if (normalizedCandidate == currentUrl && item.title.orEmpty() == currentTitle && i > floor) continue
+            // Only skip exact URL duplicates (preserving query strings & video IDs like ?v=...)
+            if (normalizedCandidate == currentUrl && i > floor) continue
             return i
         }
         return null
@@ -806,9 +861,12 @@ class TabWebViewManager(
                     return true
                 }
 
-                // Intercept direct file download links so they don't break page rendering
+                // Intercept non-streamable direct file downloads (APK/ZIP/PDF/etc.) without hijacking
+                // inline video/audio thumbnails & streams (.mp4/.webm/.mov/.m3u8/.mp3/etc.)!
+                // Streamable files that actually want saving still trigger via setDownloadListener (Content-Disposition).
                 val urlPath = uri.path?.lowercase().orEmpty()
-                val isDirectDownload = DOWNLOADABLE_EXTENSIONS.any { ext -> urlPath.endsWith(ext) }
+                val isStreamableMedia = STREAMABLE_MEDIA_EXTENSIONS.any { ext -> urlPath.endsWith(ext) }
+                val isDirectDownload = !isStreamableMedia && DOWNLOADABLE_EXTENSIONS.any { ext -> urlPath.endsWith(ext) }
                 if (isDirectDownload && (scheme == "http" || scheme == "https")) {
                     callbacks?.onDownloadRequested(
                         uri.toString(),
@@ -871,6 +929,7 @@ class TabWebViewManager(
                     injectWebRtcLeakGuard(view, OnionVpnStateHolder.shouldGuardWebRtc())
                     injectYouTubeAdBlockerScript(view, resolvedUrl)
                     injectBackgroundMediaScript(view, tabId, resolvedUrl)
+                    injectInlineVideoHelperScript(view, resolvedUrl)
                     injectUserExtensions(view, resolvedUrl, atStart = true)
                     applyDarkModeToWebView(view, effectiveWebsiteDarkMode)
                     injectUniversalDarkModeScript(view, effectiveWebsiteDarkMode)
@@ -902,6 +961,7 @@ class TabWebViewManager(
                 if (view != null) {
                     injectYouTubeAdBlockerScript(view, resolvedUrl)
                     injectBackgroundMediaScript(view, tabId, resolvedUrl)
+                    injectInlineVideoHelperScript(view, resolvedUrl)
                     injectFloatingGlassSafeInsets(view)
                     injectCosmeticAdHideCss(view, resolvedUrl)
                     injectBuiltInExtensions(view, resolvedUrl)
@@ -1084,9 +1144,16 @@ class TabWebViewManager(
                 val extraUrl = hitResult?.extra
                 if (!extraUrl.isNullOrBlank() && (extraUrl.startsWith("http://") || extraUrl.startsWith("https://"))) {
                     val targetHost = UrlResolver.extractHost(extraUrl).removePrefix("www.")
+                    val extraPath = runCatching { Uri.parse(extraUrl).path?.lowercase().orEmpty() }.getOrDefault("")
+                    val isVideoStreamLink = STREAMABLE_MEDIA_EXTENSIONS.any { extraPath.endsWith(it) }
                     if (currentSettings.adBlockEnabled && adBlockEngine.checkShouldBlock(extraUrl, pageUrl) != null) {
                         callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "ad popup" })
                         return false
+                    }
+                    // If user taps a video thumbnail or same-site media link, play it directly in-tab!
+                    if (isUserGesture && (isVideoStreamLink || (pageHost.isNotBlank() && AdBlockEngine.isSameSite(targetHost, pageHost)))) {
+                        view.loadUrl(extraUrl)
+                        return true
                     }
                     val needsPromptOrBlock = !isRealLinkTap && !isSafeAuthHost(targetHost)
                     if (needsPromptOrBlock && targetHost in sessionDeniedPopupHosts) {
@@ -1334,21 +1401,30 @@ class TabWebViewManager(
                         if (!window.__novaMediaBridge) return;
                         var list = document.querySelectorAll('video, audio');
                         var anyAudiblePlaying = false;
+                        var activeMedia = null;
                         for (var i = 0; i < list.length; i++) {
                             var m = list[i];
                             if (!m.paused && !m.ended && !m.muted && (m.readyState >= 1 || m.currentTime > 0)) {
                                 anyAudiblePlaying = true;
+                                activeMedia = m;
                                 break;
                             }
+                            if (!activeMedia && m.currentTime > 0 && !m.ended) {
+                                activeMedia = m;
+                            }
                         }
+                        var posMs = activeMedia && isFinite(activeMedia.currentTime) ? Math.floor(activeMedia.currentTime * 1000) : 0;
+                        var durMs = activeMedia && isFinite(activeMedia.duration) && activeMedia.duration > 0 ? Math.floor(activeMedia.duration * 1000) : 0;
                         window.__novaMediaBridge.onPlaybackState(
                             window.location.href || '',
                             document.title || '',
-                            anyAudiblePlaying
+                            anyAudiblePlaying,
+                            posMs,
+                            durMs
                         );
                     }
 
-                    ['play', 'playing', 'canplay', 'loadeddata', 'pause', 'ended', 'emptied', 'volumechange'].forEach(function(ev) {
+                    ['play', 'playing', 'canplay', 'loadeddata', 'loadedmetadata', 'seeked', 'pause', 'ended', 'emptied', 'volumechange'].forEach(function(ev) {
                         document.addEventListener(ev, function(e) {
                             var target = e && e.target;
                             if (!target || (target.tagName !== 'VIDEO' && target.tagName !== 'AUDIO')) return;
@@ -1392,19 +1468,98 @@ class TabWebViewManager(
         private val tabId: String
     ) {
         @JavascriptInterface
-        fun onPlaybackState(url: String?, title: String?, playing: Boolean) {
+        fun onPlaybackState(url: String?, title: String?, playing: Boolean, positionMs: Long, durationMs: Long) {
             val host = UrlResolver.extractHost(url ?: currentPageUrls[tabId]).removePrefix("www.")
             if (host.isBlank()) return
             val cleanTitle = title?.trim().orEmpty().ifBlank { host }
             mainHandler.post {
+                val safePos = positionMs.coerceAtLeast(0L)
+                val safeDur = durationMs.coerceAtLeast(0L)
                 if (playing) {
                     activeAudioTabs[tabId] = host to cleanTitle
+                    lastActiveAudioTabId = tabId
+                    lastMediaProgress[tabId] = Triple(true, safePos, safeDur)
                 } else {
-                    activeAudioTabs.remove(tabId)
+                    lastMediaProgress[tabId] = Triple(false, safePos, safeDur)
+                    if (lastActiveAudioTabId != tabId) {
+                        activeAudioTabs.remove(tabId)
+                    }
                 }
-                callbacks?.onMediaPlaybackChanged?.invoke(tabId, host, cleanTitle, playing)
+                callbacks?.onMediaPlaybackChanged?.invoke(tabId, host, cleanTitle, playing, safePos, safeDur)
             }
         }
+    }
+
+    /**
+     * Ensures HTML5 video thumbnails play inline smoothly when tapped (instead of opening a static
+     * poster image or hijacking playback), with full inline + fullscreen controls support.
+     */
+    private fun injectInlineVideoHelperScript(webView: WebView, pageUrl: String?) {
+        if (pageUrl.isNullOrBlank()) return
+        if (!pageUrl.startsWith("http://", ignoreCase = true) && !pageUrl.startsWith("https://", ignoreCase = true)) return
+        val js = """
+            (function() {
+                try {
+                    if (window.__novaVideoHelperBound) return;
+                    window.__novaVideoHelperBound = true;
+
+                    function tuneVideos(scope) {
+                        var vids = (scope || document).querySelectorAll('video');
+                        for (var i = 0; i < vids.length; i++) {
+                            var v = vids[i];
+                            v.setAttribute('playsinline', '');
+                            v.setAttribute('webkit-playsinline', '');
+                            if (!v.playsInline) v.playsInline = true;
+                        }
+                    }
+
+                    tuneVideos(document);
+
+                    // When user taps a poster/thumbnail sitting directly over a <video>, start playback cleanly
+                    document.addEventListener('click', function(e) {
+                        try {
+                            var target = e.target;
+                            if (!target || target.tagName !== 'IMG') return;
+                            var link = target.closest('a[href]');
+                            if (link) {
+                                var href = (link.getAttribute('href') || '').toLowerCase();
+                                if (/\.(jpg|jpeg|png|webp|gif)(\?.*)?$/.test(href)) {
+                                    var wrap = target.closest('div, figure, section, article, .video, [class*="video"], [class*="player"]');
+                                    var hiddenVid = wrap ? wrap.querySelector('video') : null;
+                                    if (hiddenVid) {
+                                        e.preventDefault();
+                                        hiddenVid.setAttribute('controls', 'controls');
+                                        hiddenVid.playsInline = true;
+                                        var p = hiddenVid.play();
+                                        if (p && p.catch) p.catch(function(){});
+                                    }
+                                }
+                            }
+                        } catch (err) {}
+                    }, true);
+
+                    if (document.body && typeof MutationObserver !== 'undefined') {
+                        var mo = new MutationObserver(function(muts) {
+                            for (var m = 0; m < muts.length; m++) {
+                                var nodes = muts[m].addedNodes;
+                                for (var n = 0; n < nodes.length; n++) {
+                                    if (nodes[n].nodeType === 1) {
+                                        if (nodes[n].tagName === 'VIDEO') {
+                                            nodes[n].setAttribute('playsinline', '');
+                                            nodes[n].setAttribute('webkit-playsinline', '');
+                                        } else if (nodes[n].querySelectorAll) {
+                                            tuneVideos(nodes[n]);
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                        mo.observe(document.body, { childList: true, subtree: true });
+                    }
+                } catch (e) {}
+            })();
+        """.trimIndent()
+        runCatching { webView.evaluateJavascript(js, null) }
     }
 
     private fun isSafeAuthHost(host: String): Boolean {
@@ -2237,12 +2392,16 @@ class TabWebViewManager(
                 .any { cookieHeader.contains(it) }
         }
 
+        val STREAMABLE_MEDIA_EXTENSIONS = listOf(
+            ".mp4", ".m4v", ".webm", ".mov", ".m3u8", ".mpd",
+            ".mp3", ".m4a", ".ogg", ".wav", ".flac", ".aac", ".3gp"
+        )
+
         val DOWNLOADABLE_EXTENSIONS = listOf(
             ".apk", ".apks", ".xapk",
             ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".iso", ".dmg",
             ".pdf", ".epub", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".csv", ".rtf",
-            ".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac",
-            ".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv", ".3gp",
+            ".mkv", ".avi", ".flv",
             ".bin", ".exe", ".msi", ".torrent"
         )
     }

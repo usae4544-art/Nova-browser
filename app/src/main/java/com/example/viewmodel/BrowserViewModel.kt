@@ -1,8 +1,10 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.net.Uri
 import android.view.View
+import android.view.Window
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import androidx.lifecycle.AndroidViewModel
@@ -73,6 +75,7 @@ import java.io.File
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -212,6 +215,43 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _activeTab = MutableStateFlow(initialTab)
     val activeTab: StateFlow<BrowserTab> = _activeTab.asStateFlow()
 
+    private val _tabPreviews = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+    val tabPreviews: StateFlow<Map<String, Bitmap>> = _tabPreviews.asStateFlow()
+
+    fun captureTabPreview(tabId: String, window: Window?) {
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        if (tab.isHome) {
+            _tabPreviews.update { if (it.containsKey(tabId)) it - tabId else it }
+            return
+        }
+        if (tab.isIncognito && !_incognitoUnlocked.value) return
+        webViewManager.captureLowResBlurBitmap(
+            tabId = tabId,
+            window = window,
+            fallbackColor = if (tab.isIncognito) 0xFF0C0A10.toInt() else 0xFF0E1014.toInt(),
+            downsample = 4
+        ) { bitmap ->
+            if (bitmap != null) {
+                if (tab.isIncognito && !_incognitoUnlocked.value) return@captureLowResBlurBitmap
+                _tabPreviews.update { current ->
+                    val trimmed = if (current.size >= 16 && !current.containsKey(tabId)) {
+                        current - current.keys.first()
+                    } else {
+                        current
+                    }
+                    trimmed + (tabId to bitmap)
+                }
+            }
+        }
+    }
+
+    private fun clearIncognitoPreviews() {
+        val incognitoIds = _tabs.value.filter { it.isIncognito }.map { it.id }.toSet()
+        if (incognitoIds.isNotEmpty()) {
+            _tabPreviews.update { current -> current.filterKeys { it !in incognitoIds } }
+        }
+    }
+
     private fun setTabsAndActive(
         newTabs: List<BrowserTab>? = null,
         newActiveId: String? = null
@@ -345,6 +385,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun lockIncognitoVault(lockOverlayIfActive: Boolean = false) {
+        clearIncognitoPreviews()
         _incognitoUnlocked.value = false
         _isIncognitoVaultLocked.value = lockOverlayIfActive && activeTab.value.isIncognito
     }
@@ -381,8 +422,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             adBlockEngine.loadBundledFilters(application)
         }
-        NovaBackgroundAudioService.onPauseRequested = {
-            webViewManager.pauseAllMediaPlayback()
+        NovaBackgroundAudioService.onTogglePlayPauseRequested = { play ->
+            webViewManager.toggleMediaPlayback(play)
+        }
+        NovaBackgroundAudioService.onSeekByRequested = { deltaSeconds ->
+            webViewManager.seekMediaBy(deltaSeconds)
+        }
+        NovaBackgroundAudioService.onSeekToRequested = { positionMs ->
+            webViewManager.seekMediaToMs(positionMs)
         }
         NovaBackgroundAudioService.onStopRequested = {
             webViewManager.pauseAllMediaPlayback()
@@ -674,7 +721,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         _pendingPopupPermission.value = targetUrl to hostLabel
                     }
                 },
-                onMediaPlaybackChanged = { _, host, _, playing ->
+                onMediaPlaybackChanged = { _, host, title, playing, positionMs, durationMs ->
                     if (playing &&
                         settings.value.backgroundAudioMode == BackgroundAudioMode.ASK &&
                         !allowedAudioHostsSession.contains(host) &&
@@ -684,6 +731,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         _pendingBackgroundAudioHost.value = host
                     } else if (!playing && _pendingBackgroundAudioHost.value == host) {
                         _pendingBackgroundAudioHost.value = null
+                    }
+                    val mode = settings.value.backgroundAudioMode
+                    val hostAllowed = mode == BackgroundAudioMode.ALWAYS ||
+                        (mode == BackgroundAudioMode.ASK && allowedAudioHostsSession.contains(host))
+                    if (host.isNotBlank() && hostAllowed) {
+                        NovaBackgroundAudioService.updateIfRunning(
+                            context = getApplication(),
+                            title = title.ifBlank { host },
+                            host = host,
+                            playing = playing,
+                            positionMs = positionMs,
+                            durationMs = durationMs
+                        )
                     }
                 }
             )
@@ -713,10 +773,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun onActivityPause(isInMultiWindow: Boolean = false) {
         val playing = webViewManager.getActiveAllowedPlayingMedia()
         if (!isInMultiWindow && playing != null && settings.value.backgroundAudioMode != BackgroundAudioMode.NEVER) {
+            val progress = webViewManager.getActiveMediaProgress()
+            val isActuallyPlaying = progress.first || (progress.second == 0L && progress.third == 0L)
             NovaBackgroundAudioService.start(
                 context = getApplication(),
                 title = playing.second,
-                host = playing.first
+                host = playing.first,
+                playing = isActuallyPlaying,
+                positionMs = progress.second,
+                durationMs = progress.third
             )
         }
         webViewManager.onActivityPause(keepVisibleMultiWindow = isInMultiWindow)
@@ -725,10 +790,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun onAppBackgrounded() {
         val playing = webViewManager.getActiveAllowedPlayingMedia()
         if (playing != null && settings.value.backgroundAudioMode != BackgroundAudioMode.NEVER) {
+            val progress = webViewManager.getActiveMediaProgress()
+            val isActuallyPlaying = progress.first || (progress.second == 0L && progress.third == 0L)
             NovaBackgroundAudioService.start(
                 context = getApplication(),
                 title = playing.second,
-                host = playing.first
+                host = playing.first,
+                playing = isActuallyPlaying,
+                positionMs = progress.second,
+                durationMs = progress.third
             )
         }
         webViewManager.onActivityPause(keepVisibleMultiWindow = false)
@@ -864,6 +934,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
      * Returns true if back navigation was consumed, false if system should exit app.
      */
     fun handleSystemBack(): Boolean {
+        if (_fullscreenVideoView.value != null) {
+            exitFullscreenVideo()
+            return true
+        }
         val tab = activeTab.value
 
         // Step 1: Go back inside current website first!
@@ -1071,6 +1145,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (index < 0) return
 
         bypassedSslHosts.remove(tabId)
+        _tabPreviews.update { it - tabId }
         webViewManager.destroyTab(tabId)
         _tabVisitHistory.update { it.filterNot { id -> id == tabId } }
         val remaining = currentList.filterNot { it.id == tabId }
@@ -1088,6 +1163,70 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (remaining.none { it.isIncognito }) {
                 lockIncognitoVault(lockOverlayIfActive = false)
             }
+        }
+    }
+
+    fun addTabToGroup(tabId: String, groupId: String?, groupName: String) {
+        val cleanName = groupName.trim().ifBlank { "Group" }
+        val targetGroupId = groupId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        val tab = _tabs.value.firstOrNull { it.id == tabId } ?: return
+        val resolvedName = groupId?.let { id ->
+            _tabs.value.firstOrNull { it.groupId == id && it.isIncognito == tab.isIncognito && !it.groupName.isNullOrBlank() }?.groupName
+        } ?: cleanName
+        updateTab(tabId) {
+            it.copy(groupId = targetGroupId, groupName = resolvedName)
+        }
+        emitMessage("Added to \"$resolvedName\"")
+    }
+
+    fun removeTabFromGroup(tabId: String) {
+        updateTab(tabId) { it.copy(groupId = null, groupName = null) }
+    }
+
+    fun ungroupTabGroup(groupId: String) {
+        val updated = _tabs.value.map { tab ->
+            if (tab.groupId == groupId) tab.copy(groupId = null, groupName = null) else tab
+        }
+        setTabsAndActive(newTabs = updated)
+        emitMessage("Group unstacked")
+    }
+
+    fun closeTabGroup(groupId: String) {
+        val toClose = _tabs.value.filter { it.groupId == groupId }
+        if (toClose.isEmpty()) return
+        val closedIds = toClose.map { it.id }.toSet()
+        toClose.forEach {
+            bypassedSslHosts.remove(it.id)
+            webViewManager.destroyTab(it.id)
+        }
+        _tabPreviews.update { current -> current.filterKeys { it !in closedIds } }
+        _tabVisitHistory.update { it.filterNot { id -> id in closedIds } }
+        val remaining = _tabs.value.filterNot { it.id in closedIds }
+        if (remaining.isEmpty()) {
+            val fresh = BrowserTab()
+            setTabsAndActive(newTabs = listOf(fresh), newActiveId = fresh.id)
+            lockIncognitoVault(lockOverlayIfActive = false)
+        } else {
+            val nextActiveId = if (remaining.none { it.id == _activeTabId.value }) {
+                pickSafeNextActiveTabId(remaining, 0)
+            } else {
+                _activeTabId.value
+            }
+            switchToTabRespectingLock(nextActiveId, updatedTabs = remaining)
+            if (remaining.none { it.isIncognito }) {
+                lockIncognitoVault(lockOverlayIfActive = false)
+            }
+        }
+        emitMessage("Closed ${toClose.size} tabs")
+    }
+
+    fun openNewTabInGroup(groupId: String, groupName: String, isIncognito: Boolean) {
+        val cleanName = groupName.trim().ifBlank { "Group" }
+        val beforeIds = _tabs.value.map { it.id }.toSet()
+        openNewTab(isIncognito = isIncognito)
+        val created = _tabs.value.firstOrNull { it.id !in beforeIds && it.isIncognito == isIncognito }
+        if (created != null) {
+            updateTab(created.id) { it.copy(groupId = groupId, groupName = cleanName) }
         }
     }
 
@@ -1128,6 +1267,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             bypassedSslHosts.remove(it.id)
             webViewManager.destroyTab(it.id)
         }
+        _tabPreviews.update { current -> current.filterKeys { it !in closedIds } }
         _tabVisitHistory.update { it.filterNot { id -> id in closedIds } }
         val remaining = _tabs.value.filterNot { it.isIncognito == incognitoOnly }
         if (incognitoOnly) {
@@ -1898,8 +2038,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 @Suppress("DEPRECATION")
                 ctx.packageManager.getPackageInfo(ctx.packageName, 0)
             }
-            info.versionName ?: "1.0.19"
-        }.getOrDefault("1.0.19")
+            info.versionName ?: "1.0.20"
+        }.getOrDefault("1.0.20")
     }
 
     fun checkForAppUpdates(silent: Boolean = false) {
@@ -2379,9 +2519,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onCleared() {
-        NovaBackgroundAudioService.onPauseRequested = null
+        NovaBackgroundAudioService.onTogglePlayPauseRequested = null
+        NovaBackgroundAudioService.onSeekByRequested = null
+        NovaBackgroundAudioService.onSeekToRequested = null
         NovaBackgroundAudioService.onStopRequested = null
         NovaBackgroundAudioService.stop(getApplication())
+        _tabPreviews.value = emptyMap()
         onionVpnManager.shutdown()
         webViewManager.destroyAll()
         super.onCleared()

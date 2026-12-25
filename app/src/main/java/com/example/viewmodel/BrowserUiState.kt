@@ -10,6 +10,8 @@ import java.util.UUID
 data class BrowserTab(
     val id: String = UUID.randomUUID().toString(),
     val parentTabId: String? = null,
+    val groupId: String? = null,
+    val groupName: String? = null,
     val title: String = "NOVA Home",
     val url: String = UrlResolver.NOVA_HOME_URL,
     val isIncognito: Boolean = false,

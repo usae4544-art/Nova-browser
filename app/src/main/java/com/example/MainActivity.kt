@@ -175,6 +175,7 @@ fun NovaBrowserApp(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val tabs by viewModel.tabs.collectAsStateWithLifecycle()
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
+    val tabPreviews by viewModel.tabPreviews.collectAsStateWithLifecycle()
     val hasPreviousTabInHistory by viewModel.hasPreviousTabInHistory.collectAsStateWithLifecycle()
     val activeOverlay by viewModel.activeOverlay.collectAsStateWithLifecycle()
     val userAccount by viewModel.userAccount.collectAsStateWithLifecycle()
@@ -426,9 +427,15 @@ fun NovaBrowserApp(
                 onNavigate = viewModel::navigateActiveTab,
                 onBack = viewModel::goBack,
                 onHome = { viewModel.goHome() },
-                onNewTab = { viewModel.openNewTab(isIncognito = activeTab.isIncognito) },
+                onNewTab = {
+                    viewModel.captureTabPreview(activeTab.id, activity?.window)
+                    viewModel.openNewTab(isIncognito = activeTab.isIncognito)
+                },
                 onReloadOrStop = viewModel::reloadOrStop,
-                onOpenTabSwitcher = { viewModel.openOverlay(BrowserOverlay.TabSwitcher) },
+                onOpenTabSwitcher = {
+                    viewModel.captureTabPreview(activeTab.id, activity?.window)
+                    viewModel.openOverlay(BrowserOverlay.TabSwitcher)
+                },
                 onOpenMenu = { viewModel.openOverlay(BrowserOverlay.Menu) },
                 onOpenAdBlock = { viewModel.openOverlay(BrowserOverlay.AdBlockDashboard) },
                 onInspectSiteSecurity = { showSiteSecurityDialog = true },
@@ -487,6 +494,7 @@ fun NovaBrowserApp(
                         TabSwitcherScreen(
                             tabs = tabs,
                             activeTabId = activeTab.id,
+                            tabPreviews = tabPreviews,
                             incognitoLockEnabled = settings.incognitoLockEnabled && settings.incognitoPinHash.isNotBlank(),
                             incognitoUnlocked = incognitoUnlocked,
                             incognitoPinChallengeOpen = incognitoPinChallenge != null,
@@ -494,6 +502,11 @@ fun NovaBrowserApp(
                             onCloseTab = viewModel::closeTab,
                             onNewTab = { incognito -> viewModel.openNewTab(isIncognito = incognito) },
                             onCloseAll = viewModel::closeAllTabs,
+                            onAddTabToGroup = viewModel::addTabToGroup,
+                            onRemoveTabFromGroup = viewModel::removeTabFromGroup,
+                            onUngroupTabGroup = viewModel::ungroupTabGroup,
+                            onCloseTabGroup = viewModel::closeTabGroup,
+                            onNewTabInGroup = viewModel::openNewTabInGroup,
                             onRequestUnlockIncognito = viewModel::requestUnlockIncognitoSection,
                             onSwitchToNormalSection = viewModel::onTabSwitcherNormalSectionSelected,
                             onDismiss = viewModel::closeOverlay
@@ -557,13 +570,22 @@ fun NovaBrowserApp(
                                 viewModel.emitMessage(if (next) "Bottom Floating Dock shown" else "Bottom Floating Dock hidden")
                             },
                             onGoHome = { viewModel.goHome() },
-                            onOpenTabSwitcher = { viewModel.openOverlay(BrowserOverlay.TabSwitcher) },
+                            onOpenTabSwitcher = {
+                                viewModel.captureTabPreview(activeTab.id, activity?.window)
+                                viewModel.openOverlay(BrowserOverlay.TabSwitcher)
+                            },
                             onForward = viewModel::goForward,
                             onReloadOrStop = viewModel::reloadOrStop,
                             onToggleBookmark = viewModel::toggleCurrentBookmark,
                             onShare = ::shareCurrentPage,
-                            onNewTab = { viewModel.openNewTab(isIncognito = false) },
-                            onNewIncognitoTab = { viewModel.openNewTab(isIncognito = true) },
+                            onNewTab = {
+                                viewModel.captureTabPreview(activeTab.id, activity?.window)
+                                viewModel.openNewTab(isIncognito = false)
+                            },
+                            onNewIncognitoTab = {
+                                viewModel.captureTabPreview(activeTab.id, activity?.window)
+                                viewModel.openNewTab(isIncognito = true)
+                            },
                             onOpenBookmarks = { viewModel.openOverlay(BrowserOverlay.Bookmarks) },
                             onOpenHistory = { viewModel.openOverlay(BrowserOverlay.History) },
                             onOpenDownloads = { viewModel.openOverlay(BrowserOverlay.Downloads) },
