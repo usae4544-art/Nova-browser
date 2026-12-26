@@ -201,6 +201,7 @@ fun NovaBrowserApp(
     val availableAppUpdate by viewModel.availableAppUpdate.collectAsStateWithLifecycle()
     val isCheckingForUpdates by viewModel.isCheckingForUpdates.collectAsStateWithLifecycle()
     val pendingSignatureConflict by viewModel.pendingSignatureConflict.collectAsStateWithLifecycle()
+    val activeInAppMedia by viewModel.activeInAppMedia.collectAsStateWithLifecycle()
     val pendingBackgroundAudioHost by viewModel.pendingBackgroundAudioHost.collectAsStateWithLifecycle()
     val pendingPopupPermission by viewModel.pendingPopupPermission.collectAsStateWithLifecycle()
     val updateDownload by viewModel.updateDownloadEntity.collectAsStateWithLifecycle()
@@ -382,6 +383,7 @@ fun NovaBrowserApp(
                     incognitoPinChallenge == null &&
                     pendingUnknownSourcesInstall == null &&
                     pendingSignatureConflict == null &&
+                    activeInAppMedia == null &&
                     availableAppUpdate == null
             ) {
                 when {
@@ -418,6 +420,7 @@ fun NovaBrowserApp(
                     incognitoPinChallenge != null ||
                     pendingUnknownSourcesInstall != null ||
                     pendingSignatureConflict != null ||
+                    activeInAppMedia != null ||
                     availableAppUpdate != null,
                 hideWebContent = isIncognitoVaultLocked && activeTab.isIncognito,
                 homeAdController = homeAdController,
@@ -925,6 +928,26 @@ fun NovaBrowserApp(
                         viewModel.installSiteAsWebApp(name, activeTab.url)
                     },
                     onDismiss = { showInstallWebAppDialog = false }
+                )
+            }
+
+            // Built-in In-App Media & File Viewer (Video, Audio, Image, PDF, HTML, Text/Code)
+            val mediaItem = activeInAppMedia
+            if (mediaItem != null) {
+                val viewerKind = remember(mediaItem.id, mediaItem.filePath) {
+                    com.example.ui.screens.detectInAppViewerKind(mediaItem)
+                        ?: com.example.ui.screens.InAppViewerKind.VIDEO
+                }
+                com.example.ui.screens.InAppMediaViewerScreen(
+                    item = mediaItem,
+                    viewerKind = viewerKind,
+                    onClose = viewModel::closeInAppMedia,
+                    onShare = { viewModel.shareDownloadedFile(mediaItem) },
+                    onOpenExternal = {
+                        viewModel.closeInAppMedia()
+                        viewModel.openDownloadedFileExternally(mediaItem)
+                    },
+                    onShowMessage = viewModel::emitMessage
                 )
             }
 

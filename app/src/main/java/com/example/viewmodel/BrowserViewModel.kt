@@ -350,6 +350,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _pendingSignatureConflict = MutableStateFlow<DownloadEntity?>(null)
     val pendingSignatureConflict: StateFlow<DownloadEntity?> = _pendingSignatureConflict.asStateFlow()
 
+    private val _activeInAppMedia = MutableStateFlow<DownloadEntity?>(null)
+    val activeInAppMedia: StateFlow<DownloadEntity?> = _activeInAppMedia.asStateFlow()
+
     private val _pendingBackgroundAudioHost = MutableStateFlow<String?>(null)
     val pendingBackgroundAudioHost: StateFlow<String?> = _pendingBackgroundAudioHost.asStateFlow()
 
@@ -1443,6 +1446,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openDownloadedFile(item: DownloadEntity) {
+        val isApk = item.fileName.endsWith(".apk", ignoreCase = true) ||
+            item.fileName.endsWith(".apks", ignoreCase = true) ||
+            item.fileName.endsWith(".xapk", ignoreCase = true)
+        if (!isApk && File(item.filePath).exists() && com.example.ui.screens.detectInAppViewerKind(item) != null) {
+            _activeInAppMedia.value = item
+            return
+        }
+        openDownloadedFileExternally(item)
+    }
+
+    fun openDownloadedFileExternally(item: DownloadEntity) {
         when (val outcome = downloadManager.openDownloadedFile(item)) {
             OpenFileOutcome.Opened -> Unit
             is OpenFileOutcome.NeedsUnknownSourcesPermission -> {
@@ -1453,6 +1467,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
             is OpenFileOutcome.Error -> emitMessage(outcome.message)
         }
+    }
+
+    fun closeInAppMedia() {
+        _activeInAppMedia.value = null
     }
 
     fun dismissSignatureConflictDialog() {
@@ -2038,8 +2056,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 @Suppress("DEPRECATION")
                 ctx.packageManager.getPackageInfo(ctx.packageName, 0)
             }
-            info.versionName ?: "1.0.22"
-        }.getOrDefault("1.0.22")
+            info.versionName ?: "1.0.23"
+        }.getOrDefault("1.0.23")
     }
 
     fun checkForAppUpdates(silent: Boolean = false) {

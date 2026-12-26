@@ -862,12 +862,34 @@ private fun DownloadItemCard(
             }
 
             if (status == DownloadStatus.COMPLETED) {
+                val viewerKind = remember(item.id, item.filePath, item.fileName) {
+                    if (isApk) null else detectInAppViewerKind(item)
+                }
+                val actionLabel = when {
+                    isApk -> "Install APK"
+                    viewerKind == InAppViewerKind.VIDEO -> "Play Video in Nova"
+                    viewerKind == InAppViewerKind.AUDIO -> "Play Audio in Nova"
+                    viewerKind == InAppViewerKind.IMAGE -> "View Image in Nova"
+                    viewerKind == InAppViewerKind.PDF -> "Open PDF in Nova"
+                    viewerKind == InAppViewerKind.HTML -> "Open Page in Nova"
+                    viewerKind == InAppViewerKind.TEXT -> "View File in Nova"
+                    else -> "Open File"
+                }
+                val actionIcon = when {
+                    isApk -> Icons.Rounded.InstallMobile
+                    viewerKind == InAppViewerKind.VIDEO -> Icons.Rounded.PlayArrow
+                    viewerKind == InAppViewerKind.AUDIO -> Icons.Rounded.AudioFile
+                    viewerKind == InAppViewerKind.IMAGE -> Icons.Rounded.Image
+                    viewerKind == InAppViewerKind.PDF -> Icons.Rounded.Description
+                    viewerKind == InAppViewerKind.TEXT -> Icons.Rounded.Description
+                    else -> Icons.AutoMirrored.Rounded.OpenInNew
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Button(
                     onClick = onOpen,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isApk) MintSecure else glass.accentStart,
-                        contentColor = Color(0xFF041424)
+                        contentColor = if (isApk) Color(0xFF041424) else if (glass.isDark) Color(0xFF041424) else Color.White
                     ),
                     shape = RoundedCornerShape(50),
                     modifier = Modifier
@@ -876,12 +898,12 @@ private fun DownloadItemCard(
                         .testTag("download_open_${item.id}")
                 ) {
                     Icon(
-                        imageVector = if (isApk) Icons.Rounded.InstallMobile else Icons.AutoMirrored.Rounded.OpenInNew,
+                        imageVector = actionIcon,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (isApk) "Install APK" else "Open File")
+                    Text(actionLabel)
                 }
             }
 
