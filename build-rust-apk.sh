@@ -2,10 +2,27 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export ANDROID_HOME="${ANDROID_HOME:-/opt/android-sdk}"
-export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/27.2.12479018}"
-export ANDROID_PLATFORM="${ANDROID_PLATFORM:-android-35}"
+export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
+if [ -z "${ANDROID_NDK_HOME:-}" ]; then
+    if [ -n "${ANDROID_NDK_ROOT:-}" ] && [ -d "$ANDROID_NDK_ROOT" ]; then
+        export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
+    else
+        export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+    fi
+fi
+if [ -z "${ANDROID_PLATFORM:-}" ]; then
+    if [ -f "$ANDROID_HOME/platforms/android-35/android.jar" ]; then
+        export ANDROID_PLATFORM="android-35"
+    else
+        DETECTED_PLATFORM="$(find "$ANDROID_HOME/platforms" -maxdepth 1 -type d -name 'android-*' | sort -V | tail -n 1 | xargs -r basename || true)"
+        export ANDROID_PLATFORM="${DETECTED_PLATFORM:-android-35}"
+    fi
+fi
 export ANDROID_JAR="${ANDROID_JAR:-$ANDROID_HOME/platforms/$ANDROID_PLATFORM/android.jar}"
+
+echo "==> Using ANDROID_HOME=$ANDROID_HOME"
+echo "==> Using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+echo "==> Using ANDROID_JAR=$ANDROID_JAR"
 
 echo "==> 1/3 Building pure Rust libnova_app.so (arm64-v8a, release)..."
 cargo ndk -t arm64-v8a --platform 24 -o "$ROOT_DIR/android-rust/app/src/main/jniLibs" \
