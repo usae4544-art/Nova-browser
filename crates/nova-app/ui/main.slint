@@ -1,0 +1,602 @@
+import "assets/plus_jakarta_sans.ttf";
+import "assets/space_grotesk.ttf";
+import "assets/jetbrains_mono.ttf";
+
+import {
+    NovaTheme,
+    TabModel,
+    ShortcutModel,
+    BookmarkModel,
+    HistoryModel,
+    DownloadModel,
+    NoteModel,
+    BlockedEntryModel,
+    RuleModel
+} from "theme.slint";
+import { GlassCard, NovaIconButton } from "components.slint";
+import { HomePage } from "home.slint";
+import { TabSwitcherPage } from "tabs.slint";
+import { BrowserMenuOverlay } from "menu.slint";
+import {
+    BookmarksPage,
+    HistoryPage,
+    DownloadsPage,
+    NotesPage,
+    PrivacyPage,
+    SettingsPage,
+    VaultPinOverlay
+} from "tools.slint";
+
+export {
+    NovaTheme,
+    TabModel,
+    ShortcutModel,
+    BookmarkModel,
+    HistoryModel,
+    DownloadModel,
+    NoteModel,
+    BlockedEntryModel,
+    RuleModel
+}
+
+export component MainWindow inherits Window {
+    title: "Nova Browser";
+    preferred-width: 412px;
+    preferred-height: 892px;
+    min-width: 320px;
+    min-height: 540px;
+    background: root.showing-live-webview ? transparent : NovaTheme.bg;
+    default-font-family: NovaTheme.font-sans;
+
+    // Navigation & View State
+    // "home" | "web" | "tabs" | "bookmarks" | "history" | "downloads" | "notes" | "privacy" | "settings"
+    in-out property <string> active-route: "home";
+    in-out property <bool> menu-open: false;
+    in-out property <bool> vault-prompt-open: false;
+    in-out property <string> vault-pin-entered: "";
+    in-out property <string> vault-pin-error: "";
+    in property <bool> is-private-tab: false;
+    in property <bool> is-web-tab: false;
+    in property <bool> is-loading: false;
+    in property <int> load-progress: 0;
+    in property <int> security-state: 0; // 0=home, 1=https, 2=http, 3=cert_error
+    in property <bool> can-go-back: false;
+    in property <bool> can-go-forward: false;
+    in property <bool> is-bookmarked: false;
+    in property <bool> has-native-webview: false;
+    in property <string> current-url: "nova://home";
+    in property <string> current-title: "Nova Home";
+    in-out property <string> address-text: "";
+    in-out property <string> home-query: "";
+    in property <float> pulse-phase: 0.0;
+    in property <string> toast-text: "";
+    in property <bool> toast-visible: false;
+    in property <string> suspicious-warning: "";
+
+    // Counters & Settings
+    in property <int> normal-tab-count: 1;
+    in property <int> private-tab-count: 0;
+    in-out property <int> tab-switcher-mode: 0;
+    in property <int> total-blocked: 0;
+    in property <int> ads-blocked: 0;
+    in property <int> trackers-blocked: 0;
+    in property <int> bundled-rules: 0;
+    in property <string> search-engine-name: "Google";
+    in property <int> search-engine-idx: 0;
+    in property <bool> ad-block-on: true;
+    in property <bool> tracker-block-on: true;
+    in property <bool> strip-params-on: true;
+    in property <bool> https-only-on: false;
+    in property <bool> desktop-mode-on: false;
+    in property <bool> javascript-on: true;
+    in property <bool> auto-dark-on: true;
+    in property <bool> popup-block-on: true;
+    in property <bool> vault-lock-on: false;
+    in property <int> text-zoom: 100;
+    in-out property <bool> vpn-active: false;
+    in property <int> vpn-queries: 0;
+    in property <int> vpn-blocked: 0;
+    in property <string> vpn-last-blocked: "";
+    in-out property <string> vpn-dns: "1.1.1.1";
+    in-out property <bool> bg-audio-on: false;
+
+    // Models
+    in property <[TabModel]> tabs;
+    in property <[ShortcutModel]> shortcuts;
+    in property <[BookmarkModel]> bookmarks;
+    in property <[HistoryModel]> history;
+    in property <[DownloadModel]> downloads;
+    in property <[NoteModel]> notes;
+    in property <[BlockedEntryModel]> recent-blocked;
+    in property <[RuleModel]> custom-rules;
+
+    out property <bool> showing-live-webview:
+        root.has-native-webview && root.active-route == "web" && !root.menu-open && !root.vault-prompt-open;
+    out property <length> webview-top-px: NovaTheme.safe-top + 62px;
+    out property <length> webview-bottom-px: NovaTheme.safe-bottom + 76px;
+
+    // Callbacks into pure Rust controller
+    callback navigate-input(string);
+    callback open-url(string);
+    callback go-home();
+    callback go-back();
+    callback go-forward();
+    callback reload-or-stop();
+    callback open-route(string);
+    callback select-tab(int);
+    callback close-tab(int);
+    callback new-tab(bool);
+    callback burn-private-tabs();
+    callback toggle-private-quick();
+    callback theme-changed(int);
+    callback search-engine-changed(int);
+    callback toggle-adblock(bool);
+    callback toggle-trackers(bool);
+    callback toggle-strip-params(bool);
+    callback toggle-https(bool);
+    callback toggle-vpn(bool);
+    callback set-vpn-dns(string);
+    callback toggle-bg-audio(bool);
+    callback open-qr();
+    callback open-download(string, string);
+    callback biometric-unlock();
+    callback toggle-desktop(bool);
+    callback toggle-js(bool);
+    callback toggle-auto-dark(bool);
+    callback toggle-popup(bool);
+    callback toggle-reduced-motion(bool);
+    callback toggle-vault-lock(bool);
+    callback change-zoom(int);
+    callback toggle-bookmark();
+    callback delete-bookmark(int);
+    callback clear-history();
+    callback save-note(string, string);
+    callback delete-note(int);
+    callback add-custom-rule(string, bool);
+    callback delete-custom-rule(int);
+    callback reset-shield-stats();
+    callback copy-current-url();
+    callback vault-digit(string);
+    callback vault-backspace();
+    callback vault-cancel();
+    callback viewport-metrics-changed(length, length, length, length);
+
+    // Subtle ambient background (hidden when live Android WebView sits behind viewport)
+    if !root.showing-live-webview: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: NovaTheme.bg;
+        animate background { duration: NovaTheme.anim-med; }
+
+        Rectangle {
+            x: -60px;
+            y: -40px;
+            width: 300px;
+            height: 300px;
+            border-radius: 150px;
+            background: @radial-gradient(circle, NovaTheme.accent-soft 0%, transparent 70%);
+        }
+    }
+
+    // Active Content Region
+    content-frame := Rectangle {
+        x: 0px;
+        y: NovaTheme.safe-top + (root.active-route == "web" ? 62px : 0px);
+        width: parent.width;
+        height: max(0px, parent.height - NovaTheme.safe-top - (root.active-route == "web" ? 62px : 0px));
+
+        if root.active-route == "home": HomePage {
+            width: parent.width;
+            height: parent.height;
+            is-private: root.is-private-tab;
+            ad-block-on: root.ad-block-on;
+            total-blocked: root.total-blocked;
+            ads-blocked: root.ads-blocked;
+            trackers-blocked: root.trackers-blocked;
+            bundled-rules: root.bundled-rules;
+            search-engine-name: root.search-engine-name;
+            shortcuts: root.shortcuts;
+            home-query <=> root.home-query;
+            pulse-phase: root.pulse-phase;
+
+            submit-query(q) => { root.navigate-input(q); root.home-query = ""; }
+            open-url(u) => { root.open-url(u); }
+            open-tool(r) => { root.open-route(r); }
+            toggle-private() => { root.toggle-private-quick(); }
+            toggle-shield(v) => { root.toggle-adblock(v); }
+            open-qr() => { root.open-qr(); }
+        }
+
+        // Web Page Placeholder (when running on Desktop preview without Android WebView)
+        if (root.active-route == "web" && !root.has-native-webview): VerticalLayout {
+            padding: 20px;
+            padding-bottom: 100px;
+            alignment: center;
+            spacing: 14px;
+
+            GlassCard {
+                corner-radius: 22px;
+                VerticalLayout {
+                    padding: 22px;
+                    spacing: 10px;
+                    alignment: center;
+                    Text {
+                        text: root.current-title;
+                        color: NovaTheme.text-primary;
+                        font-family: NovaTheme.font-display;
+                        font-size: 20px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: root.current-url;
+                        color: NovaTheme.accent;
+                        font-family: NovaTheme.font-mono;
+                        font-size: 11.5px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: "On Android, the native hardware-accelerated Chromium WebView renders live right here with Rust JNI AdBlock filtering every request.";
+                        color: NovaTheme.text-secondary;
+                        font-family: NovaTheme.font-sans;
+                        font-size: 12.5px;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+                    if root.suspicious-warning != "": Text {
+                        text: root.suspicious-warning;
+                        color: NovaTheme.danger;
+                        font-size: 12px;
+                        font-weight: 700;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+
+        if root.active-route == "tabs": TabSwitcherPage {
+            width: parent.width;
+            height: parent.height;
+            tabs: root.tabs;
+            normal-count: root.normal-tab-count;
+            private-count: root.private-tab-count;
+            mode <=> root.tab-switcher-mode;
+            select-tab(id) => { root.select-tab(id); }
+            close-tab(id) => { root.close-tab(id); }
+            new-tab(priv) => { root.new-tab(priv); }
+            burn-private() => { root.burn-private-tabs(); }
+            back-clicked() => { root.open-route(root.is-web-tab ? "web" : "home"); }
+        }
+
+        if root.active-route == "bookmarks": BookmarksPage {
+            width: parent.width;
+            height: parent.height;
+            bookmarks: root.bookmarks;
+            can-bookmark-current: root.is-web-tab;
+            back-clicked() => { root.open-route(root.is-web-tab ? "web" : "home"); }
+            open-url(u) => { root.open-url(u); }
+            delete-bookmark(id) => { root.delete-bookmark(id); }
+            bookmark-current() => { root.toggle-bookmark(); }
+        }
+
+        if root.active-route == "history": HistoryPage {
+            width: parent.width;
+            height: parent.height;
+            history: root.history;
+            back-clicked() => { root.open-route(root.is-web-tab ? "web" : "home"); }
+            open-url(u) => { root.open-url(u); }
+            clear-history() => { root.clear-history(); }
+        }
+
+        if root.active-route == "downloads": DownloadsPage {
+            width: parent.width;
+            height: parent.height;
+            downloads: root.downloads;
+            back-clicked() => { root.open-route(root.is-web-tab ? "web" : "home"); }
+            open-download(p, t) => { root.open-download(p, t); }
+        }
+
+        if root.active-route == "notes": NotesPage {
+            width: parent.width;
+            height: parent.height;
+            notes: root.notes;
+            back-clicked() => { root.open-route(root.is-web-tab ? "web" : "home"); }
+            save-note(t, b) => { root.save-note(t, b); }
+            delete-note(id) => { root.delete-note(id); }
+        }
+
+        if root.active-route == "privacy": PrivacyPage {
+            width: parent.width;
+            height: parent.height;
+            ad-block-on: root.ad-block-on;
+            tracker-block-on: root.tracker-block-on;
+            strip-params-on: root.strip-params-on;
+            https-only-on: root.https-only-on;
+            total-blocked: root.total-blocked;
+            ads-blocked: root.ads-blocked;
+            trackers-blocked: root.trackers-blocked;
+            bundled-rules: root.bundled-rules;
+            vpn-active: root.vpn-active;
+            vpn-queries: root.vpn-queries;
+            vpn-blocked: root.vpn-blocked;
+            vpn-last-blocked: root.vpn-last-blocked;
+            vpn-dns: root.vpn-dns;
+            recent-blocked: root.recent-blocked;
+            custom-rules: root.custom-rules;
+            back-clicked() => { root.open-route(root.is-web-tab ? "web" : "home"); }
+            toggle-adblock(v) => { root.toggle-adblock(v); }
+            toggle-trackers(v) => { root.toggle-trackers(v); }
+            toggle-strip-params(v) => { root.toggle-strip-params(v); }
+            toggle-https(v) => { root.toggle-https(v); }
+            toggle-vpn(v) => { root.toggle-vpn(v); }
+            set-vpn-dns(d) => { root.set-vpn-dns(d); }
+            add-rule(p, allow) => { root.add-custom-rule(p, allow); }
+            delete-rule(id) => { root.delete-custom-rule(id); }
+            reset-stats() => { root.reset-shield-stats(); }
+        }
+
+        if root.active-route == "settings": SettingsPage {
+            width: parent.width;
+            height: parent.height;
+            theme-mode: NovaTheme.theme-mode;
+            search-engine-idx: root.search-engine-idx;
+            javascript-on: root.javascript-on;
+            auto-dark-on: root.auto-dark-on;
+            desktop-mode-on: root.desktop-mode-on;
+            popup-block-on: root.popup-block-on;
+            reduced-motion-on: NovaTheme.reduced-motion;
+            vault-lock-on: root.vault-lock-on;
+            text-zoom: root.text-zoom;
+            bundled-rules: root.bundled-rules;
+            back-clicked() => { root.open-route(root.is-web-tab ? "web" : "home"); }
+            theme-changed(i) => { root.theme-changed(i); }
+            search-engine-changed(i) => { root.search-engine-changed(i); }
+            toggle-js(v) => { root.toggle-js(v); }
+            toggle-auto-dark(v) => { root.toggle-auto-dark(v); }
+            toggle-desktop(v) => { root.toggle-desktop(v); }
+            toggle-popup(v) => { root.toggle-popup(v); }
+            toggle-reduced-motion(v) => { root.toggle-reduced-motion(v); }
+            toggle-vault-lock(v) => { root.toggle-vault-lock(v); }
+            change-zoom(delta) => { root.change-zoom(delta); }
+        }
+    }
+
+    // Floating Top Address Capsule (shown when browsing web pages)
+    if root.active-route == "web": Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: NovaTheme.safe-top + 62px;
+        background: NovaTheme.bg;
+
+        GlassCard {
+            x: 10px;
+            y: NovaTheme.safe-top + 6px;
+            width: parent.width - 20px;
+            height: 48px;
+            corner-radius: 24px;
+            strong: true;
+            highlighted: addr-input.has-focus;
+            clip: true;
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 6px;
+                spacing: 4px;
+                alignment: center;
+
+                NovaIconButton {
+                    label: "◈";
+                    btn-size: 34px;
+                    font-size: 16px;
+                    text-color: root.ad-block-on ? NovaTheme.secure : NovaTheme.text-muted;
+                    clicked => { root.open-route("privacy"); }
+                }
+
+                Text {
+                    text: root.security-state == 1 ? "●" : (root.security-state == 3 ? "!" : "○");
+                    color: root.security-state == 1 ? NovaTheme.secure : (root.security-state == 3 ? NovaTheme.danger : NovaTheme.warning);
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+
+                addr-input := TextInput {
+                    horizontal-stretch: 1;
+                    text <=> root.address-text;
+                    color: NovaTheme.text-primary;
+                    font-family: NovaTheme.font-sans;
+                    font-size: 13.5px;
+                    single-line: true;
+                    vertical-alignment: center;
+                    accepted => { root.navigate-input(root.address-text); }
+                }
+
+                NovaIconButton {
+                    label: root.is-loading ? "×" : "↻";
+                    btn-size: 34px;
+                    font-size: 16px;
+                    clicked => { root.reload-or-stop(); }
+                }
+            }
+
+            // Loading progress shimmer bar along bottom edge of capsule
+            if root.is-loading: Rectangle {
+                x: 0px;
+                y: parent.height - 2.5px;
+                width: parent.width * max(0.08, root.load-progress / 100.0);
+                height: 2.5px;
+                background: @linear-gradient(90deg, NovaTheme.accent 0%, NovaTheme.accent-end 100%);
+                animate width { duration: 150ms; easing: ease-out-quad; }
+            }
+        }
+    }
+
+    // Bottom Liquid Pill Dock with Gliding Spring Lens
+    bottom-bar := Rectangle {
+        x: 0px;
+        y: parent.height - (NovaTheme.safe-bottom + 76px);
+        width: parent.width;
+        height: NovaTheme.safe-bottom + 76px;
+        background: root.active-route == "web" ? NovaTheme.bg : transparent;
+        property <bool> tabs-active: root.active-route == "tabs";
+
+        GlassCard {
+            x: 14px;
+            y: 10px;
+            width: parent.width - 28px;
+            height: 56px;
+            corner-radius: 28px;
+            strong: true;
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 4px;
+                alignment: center;
+
+                NovaIconButton {
+                    label: "←";
+                    btn-size: 40px;
+                    enabled: root.can-go-back || root.active-route != "home";
+                    clicked => { root.go-back(); }
+                }
+                NovaIconButton {
+                    label: "→";
+                    btn-size: 40px;
+                    enabled: root.can-go-forward;
+                    clicked => { root.go-forward(); }
+                }
+
+                // Gliding Center Pill: Home <-> Tabs
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: NovaTheme.elevated;
+                    border-width: 1px;
+                    border-color: NovaTheme.border-soft;
+
+                    property <length> half-w: (self.width - 6px) / 2;
+
+                    Rectangle {
+                        x: 3px + (bottom-bar.tabs-active ? parent.half-w : 0px);
+                        y: 3px;
+                        width: max(0px, parent.half-w);
+                        height: 34px;
+                        border-radius: 17px;
+                        background: NovaTheme.accent-soft;
+                        border-width: 1px;
+                        border-color: NovaTheme.accent;
+
+                        animate x {
+                            duration: NovaTheme.anim-spring;
+                            easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding: 3px;
+                        TouchArea {
+                            clicked => { root.go-home(); }
+                            Text {
+                                text: "Home";
+                                color: !bottom-bar.tabs-active ? NovaTheme.accent : NovaTheme.text-secondary;
+                                font-family: NovaTheme.font-sans;
+                                font-size: 12.5px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        TouchArea {
+                            clicked => { root.open-route("tabs"); }
+                            Text {
+                                text: "Tabs " + (root.normal-tab-count + root.private-tab-count);
+                                color: bottom-bar.tabs-active ? NovaTheme.accent : NovaTheme.text-secondary;
+                                font-family: NovaTheme.font-sans;
+                                font-size: 12.5px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                NovaIconButton {
+                    label: "⋯";
+                    btn-size: 40px;
+                    font-size: 20px;
+                    active: root.menu-open;
+                    clicked => { root.menu-open = !root.menu-open; }
+                }
+            }
+        }
+    }
+
+    // Toast Pill
+    if root.toast-visible: GlassCard {
+        x: (parent.width - min(280px, parent.width - 48px)) / 2;
+        y: NovaTheme.safe-top + 68px;
+        width: min(280px, parent.width - 48px);
+        height: 40px;
+        corner-radius: 20px;
+        strong: true;
+        highlighted: true;
+        Text {
+            text: root.toast-text;
+            color: NovaTheme.text-primary;
+            font-family: NovaTheme.font-sans;
+            font-size: 12.5px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    // Liquid Glass 3-Dot Menu Overlay
+    BrowserMenuOverlay {
+        width: parent.width;
+        height: parent.height;
+        is-open: root.menu-open;
+        theme-mode: NovaTheme.theme-mode;
+        ad-block-on: root.ad-block-on;
+        tracker-block-on: root.tracker-block-on;
+        https-only-on: root.https-only-on;
+        desktop-mode-on: root.desktop-mode-on;
+        is-bookmarked: root.is-bookmarked;
+        can-bookmark: root.is-web-tab;
+        vpn-active: root.vpn-active;
+        bg-audio-on: root.bg-audio-on;
+        close-menu() => { root.menu-open = false; }
+        theme-changed(i) => { root.theme-changed(i); }
+        toggle-adblock() => { root.toggle-adblock(!root.ad-block-on); }
+        toggle-trackers() => { root.toggle-trackers(!root.tracker-block-on); }
+        toggle-https() => { root.toggle-https(!root.https-only-on); }
+        toggle-desktop() => { root.toggle-desktop(!root.desktop-mode-on); }
+        toggle-vpn() => { root.toggle-vpn(!root.vpn-active); }
+        toggle-bg-audio() => { root.toggle-bg-audio(!root.bg-audio-on); }
+        open-qr() => { root.open-qr(); }
+        open-tool(r) => { root.open-route(r); }
+        new-tab(priv) => { root.new-tab(priv); }
+        toggle-bookmark() => { root.toggle-bookmark(); }
+        reload-page() => { root.reload-or-stop(); }
+        copy-url() => { root.copy-current-url(); }
+    }
+
+    // Incognito Vault PIN Lock Overlay
+    VaultPinOverlay {
+        width: parent.width;
+        height: parent.height;
+        is-open: root.vault-prompt-open;
+        entered: root.vault-pin-entered;
+        error-msg: root.vault-pin-error;
+        digit-pressed(d) => { root.vault-digit(d); }
+        backspace-pressed() => { root.vault-backspace(); }
+        cancel-pressed() => { root.vault-cancel(); }
+        biometric-pressed() => { root.biometric-unlock(); }
+    }
+}

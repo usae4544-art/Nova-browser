@@ -1,0 +1,1109 @@
+import {
+    NovaTheme,
+    BookmarkModel,
+    HistoryModel,
+    DownloadModel,
+    NoteModel,
+    BlockedEntryModel,
+    RuleModel
+} from "theme.slint";
+import {
+    GlassCard,
+    NovaIconButton,
+    ToolHeader,
+    ToggleSwitch,
+    SegmentedLens3,
+    PrimaryButton
+} from "components.slint";
+
+component SettingsToggleRow inherits Rectangle {
+    in property <string> title: "";
+    in property <string> subtitle: "";
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+
+    height: 58px;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+        alignment: center;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: NovaTheme.text-primary;
+                font-family: NovaTheme.font-sans;
+                font-size: 13.5px;
+                font-weight: 600;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                color: NovaTheme.text-secondary;
+                font-family: NovaTheme.font-sans;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+        ToggleSwitch {
+            checked <=> root.checked;
+            toggled(val) => { root.toggled(val); }
+        }
+    }
+}
+
+export component BookmarksPage inherits Rectangle {
+    in property <[BookmarkModel]> bookmarks;
+    in property <bool> can-bookmark-current: false;
+    callback back-clicked();
+    callback open-url(string);
+    callback delete-bookmark(int);
+    callback bookmark-current();
+
+    VerticalLayout {
+        padding-bottom: 92px;
+        ToolHeader {
+            title: "Bookmarks";
+            subtitle: root.bookmarks.length + " saved pages";
+            back-clicked => { root.back-clicked(); }
+        }
+
+        if root.can-bookmark-current: Rectangle {
+            height: 56px;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                PrimaryButton {
+                    horizontal-stretch: 1;
+                    label: "★  Bookmark Current Page";
+                    clicked => { root.bookmark-current(); }
+                }
+            }
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: max(self.height, bm-list.preferred-height + 24px);
+            interactive: true;
+
+            bm-list := VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                alignment: start;
+
+                for bm in root.bookmarks: GlassCard {
+                    height: 68px;
+                    corner-radius: 16px;
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 10px;
+                        spacing: 10px;
+                        alignment: center;
+
+                        Rectangle {
+                            width: 38px;
+                            height: 38px;
+                            border-radius: 12px;
+                            background: NovaTheme.accent-soft;
+                            Text {
+                                text: "★";
+                                color: NovaTheme.warning;
+                                font-size: 16px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text {
+                                text: bm.title;
+                                color: NovaTheme.text-primary;
+                                font-family: NovaTheme.font-sans;
+                                font-size: 13.5px;
+                                font-weight: 700;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: bm.url;
+                                color: NovaTheme.text-secondary;
+                                font-family: NovaTheme.font-mono;
+                                font-size: 10.5px;
+                                overflow: elide;
+                            }
+                        }
+
+                        NovaIconButton {
+                            label: "×";
+                            btn-size: 32px;
+                            bg-color: NovaTheme.elevated;
+                            clicked => { root.delete-bookmark(bm.id); }
+                        }
+                    }
+
+                    TouchArea {
+                        width: max(0px, parent.width - 52px);
+                        clicked => { root.open-url(bm.url); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component HistoryPage inherits Rectangle {
+    in property <[HistoryModel]> history;
+    callback back-clicked();
+    callback open-url(string);
+    callback clear-history();
+
+    VerticalLayout {
+        padding-bottom: 92px;
+        ToolHeader {
+            title: "History";
+            subtitle: root.history.length + " unique visits";
+            back-clicked => { root.back-clicked(); }
+        }
+
+        if root.history.length > 0: Rectangle {
+            height: 54px;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                PrimaryButton {
+                    horizontal-stretch: 1;
+                    danger: true;
+                    label: "Clear Browsing History";
+                    clicked => { root.clear-history(); }
+                }
+            }
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: max(self.height, h-list.preferred-height + 24px);
+            interactive: true;
+
+            h-list := VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                alignment: start;
+
+                if root.history.length == 0: GlassCard {
+                    height: 110px;
+                    VerticalLayout {
+                        alignment: center;
+                        padding: 16px;
+                        Text {
+                            text: "History is clean";
+                            color: NovaTheme.text-primary;
+                            font-family: NovaTheme.font-display;
+                            font-size: 15px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "Visited websites appear here (deduplicated automatically).";
+                            color: NovaTheme.text-secondary;
+                            font-family: NovaTheme.font-sans;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                for item in root.history: GlassCard {
+                    height: 66px;
+                    corner-radius: 16px;
+
+                    HorizontalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        alignment: center;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text {
+                                text: item.title;
+                                color: NovaTheme.text-primary;
+                                font-family: NovaTheme.font-sans;
+                                font-size: 13.5px;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: item.host + " • " + item.visit-count + "×";
+                                color: NovaTheme.text-secondary;
+                                font-family: NovaTheme.font-mono;
+                                font-size: 10.5px;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    TouchArea {
+                        clicked => { root.open-url(item.url); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component DownloadsPage inherits Rectangle {
+    in property <[DownloadModel]> downloads;
+    callback back-clicked();
+    callback clear-downloads();
+    callback open-download(string, string);
+
+    VerticalLayout {
+        padding-bottom: 92px;
+        ToolHeader {
+            title: "Downloads";
+            subtitle: "Tap any file for built-in viewer (Video/PDF/Image/Text)";
+            back-clicked => { root.back-clicked(); }
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: max(self.height, d-list.preferred-height + 24px);
+            interactive: true;
+
+            d-list := VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                alignment: start;
+
+                if root.downloads.length == 0: GlassCard {
+                    height: 126px;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 6px;
+                        padding: 18px;
+                        Text {
+                            text: "No downloads yet";
+                            color: NovaTheme.text-primary;
+                            font-family: NovaTheme.font-display;
+                            font-size: 15px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "Files downloaded while browsing are automatically classified via Rust magic-byte signatures (MP4, WebM, PDF, APK, Audio, Images).";
+                            color: NovaTheme.text-secondary;
+                            font-family: NovaTheme.font-sans;
+                            font-size: 11.5px;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                for dl in root.downloads: GlassCard {
+                    height: 76px;
+                    corner-radius: 16px;
+                    HorizontalLayout {
+                        padding: 14px;
+                        spacing: 12px;
+                        alignment: center;
+                        Rectangle {
+                            width: 46px;
+                            height: 46px;
+                            border-radius: 13px;
+                            background: NovaTheme.accent-soft;
+                            Text {
+                                text: dl.media-kind;
+                                color: NovaTheme.accent;
+                                font-family: NovaTheme.font-mono;
+                                font-size: 9.5px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            Text {
+                                text: dl.filename;
+                                color: NovaTheme.text-primary;
+                                font-family: NovaTheme.font-sans;
+                                font-size: 13px;
+                                font-weight: 700;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: dl.size-label + " • " + dl.status;
+                                color: NovaTheme.text-secondary;
+                                font-family: NovaTheme.font-mono;
+                                font-size: 10.5px;
+                            }
+                            Rectangle {
+                                height: 3px;
+                                border-radius: 2px;
+                                background: NovaTheme.elevated;
+                                Rectangle {
+                                    x: 0px;
+                                    width: parent.width * max(0.05, dl.progress / 100.0);
+                                    height: 3px;
+                                    border-radius: 2px;
+                                    background: NovaTheme.secure;
+                                }
+                            }
+                        }
+                    }
+                    TouchArea {
+                        clicked => { root.open-download(dl.local-path, dl.filename); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component NotesPage inherits Rectangle {
+    in property <[NoteModel]> notes;
+    in-out property <string> draft-title: "";
+    in-out property <string> draft-body: "";
+    callback back-clicked();
+    callback save-note(string, string);
+    callback delete-note(int);
+
+    VerticalLayout {
+        padding-bottom: 92px;
+        ToolHeader {
+            title: "Quick Notes";
+            subtitle: root.notes.length + " local notes";
+            back-clicked => { root.back-clicked(); }
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: max(self.height, n-list.preferred-height + 24px);
+            interactive: true;
+
+            n-list := VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                alignment: start;
+
+                GlassCard {
+                    corner-radius: 18px;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        Rectangle {
+                            height: 38px;
+                            border-radius: 10px;
+                            background: NovaTheme.elevated;
+                            TextInput {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text <=> root.draft-title;
+                                color: NovaTheme.text-primary;
+                                font-family: NovaTheme.font-sans;
+                                font-size: 13.5px;
+                                vertical-alignment: center;
+                                single-line: true;
+                                if root.draft-title == "": Text {
+                                    text: "Note title…";
+                                    color: NovaTheme.text-muted;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 68px;
+                            border-radius: 10px;
+                            background: NovaTheme.elevated;
+                            TextInput {
+                                x: 10px;
+                                y: 8px;
+                                width: parent.width - 20px;
+                                height: parent.height - 16px;
+                                text <=> root.draft-body;
+                                color: NovaTheme.text-primary;
+                                font-family: NovaTheme.font-sans;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                                if root.draft-body == "": Text {
+                                    text: "Write a quick thought or snippet…";
+                                    color: NovaTheme.text-muted;
+                                    font-size: 12.5px;
+                                }
+                            }
+                        }
+                        PrimaryButton {
+                            label: "Save Note";
+                            clicked => {
+                                if (root.draft-title != "" || root.draft-body != "") {
+                                    root.save-note(root.draft-title, root.draft-body);
+                                    root.draft-title = "";
+                                    root.draft-body = "";
+                                }
+                            }
+                        }
+                    }
+                }
+
+                for note in root.notes: GlassCard {
+                    corner-radius: 16px;
+                    HorizontalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            Text {
+                                text: note.title;
+                                color: NovaTheme.text-primary;
+                                font-family: NovaTheme.font-display;
+                                font-size: 14px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: note.body;
+                                color: NovaTheme.text-secondary;
+                                font-family: NovaTheme.font-sans;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                        NovaIconButton {
+                            label: "×";
+                            btn-size: 32px;
+                            bg-color: NovaTheme.elevated;
+                            clicked => { root.delete-note(note.id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component PrivacyPage inherits Rectangle {
+    in property <bool> ad-block-on: true;
+    in property <bool> tracker-block-on: true;
+    in property <bool> strip-params-on: true;
+    in property <bool> https-only-on: false;
+    in property <int> total-blocked: 0;
+    in property <int> ads-blocked: 0;
+    in property <int> trackers-blocked: 0;
+    in property <int> bundled-rules: 0;
+    in property <bool> vpn-active: false;
+    in property <int> vpn-queries: 0;
+    in property <int> vpn-blocked: 0;
+    in property <string> vpn-last-blocked: "";
+    in property <string> vpn-dns: "1.1.1.1";
+    in property <[BlockedEntryModel]> recent-blocked;
+    in property <[RuleModel]> custom-rules;
+    in-out property <string> rule-input: "";
+
+    callback back-clicked();
+    callback toggle-adblock(bool);
+    callback toggle-trackers(bool);
+    callback toggle-strip-params(bool);
+    callback toggle-https(bool);
+    callback toggle-vpn(bool);
+    callback set-vpn-dns(string);
+    callback add-rule(string, bool);
+    callback delete-rule(int);
+    callback reset-stats();
+
+    VerticalLayout {
+        padding-bottom: 92px;
+        ToolHeader {
+            title: "Privacy Shield";
+            subtitle: "Pure Rust engine • " + root.bundled-rules + " loaded rules";
+            back-clicked => { root.back-clicked(); }
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: max(self.height, p-list.preferred-height + 30px);
+            interactive: true;
+
+            p-list := VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                alignment: start;
+
+                // Local VPN NetShield DNS Card (Pure Rust IPv4/UDP NXDOMAIN filter)
+                GlassCard {
+                    corner-radius: 20px;
+                    highlighted: root.vpn-active;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        SettingsToggleRow {
+                            title: root.vpn-active ? "NetShield VPN Active" : "Local VPN DNS Shield";
+                            subtitle: "System-wide DNS blocking via Rust TUN (" + root.vpn-dns + ")";
+                            checked: root.vpn-active;
+                            toggled(v) => { root.toggle-vpn(v); }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for dns in ["1.1.1.1", "9.9.9.9", "8.8.8.8"]: Rectangle {
+                                horizontal-stretch: 1;
+                                height: 32px;
+                                border-radius: 10px;
+                                background: root.vpn-dns == dns ? NovaTheme.accent-soft : NovaTheme.elevated;
+                                border-width: 1px;
+                                border-color: root.vpn-dns == dns ? NovaTheme.accent : NovaTheme.border-soft;
+                                Text {
+                                    text: dns;
+                                    color: root.vpn-dns == dns ? NovaTheme.accent : NovaTheme.text-secondary;
+                                    font-family: NovaTheme.font-mono;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { root.set-vpn-dns(dns); } }
+                            }
+                        }
+                        Text {
+                            text: "DNS Queries: " + root.vpn-queries + "  •  Blocked: " + root.vpn-blocked + (root.vpn-last-blocked != "" ? "  •  Last: " + root.vpn-last-blocked : "");
+                            color: NovaTheme.text-secondary;
+                            font-family: NovaTheme.font-mono;
+                            font-size: 10.5px;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                // Stats Hero
+                GlassCard {
+                    corner-radius: 20px;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: root.total-blocked;
+                                    color: NovaTheme.accent;
+                                    font-family: NovaTheme.font-mono;
+                                    font-size: 28px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: "Requests Blocked";
+                                    color: NovaTheme.text-secondary;
+                                    font-size: 11px;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: root.ads-blocked + " / " + root.trackers-blocked;
+                                    color: NovaTheme.secure;
+                                    font-family: NovaTheme.font-mono;
+                                    font-size: 22px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: "Ads / Trackers";
+                                    color: NovaTheme.text-secondary;
+                                    font-size: 11px;
+                                }
+                            }
+                        }
+                        PrimaryButton {
+                            label: "Reset Counters";
+                            clicked => { root.reset-stats(); }
+                        }
+                    }
+                }
+
+                // Toggles Card
+                GlassCard {
+                    corner-radius: 20px;
+                    VerticalLayout {
+                        SettingsToggleRow {
+                            title: "AdBlock Shield";
+                            subtitle: "Blocks ads & YouTube ad breaks in Rust";
+                            checked: root.ad-block-on;
+                            toggled(v) => { root.toggle-adblock(v); }
+                        }
+                        Rectangle { height: 1px; background: NovaTheme.border-soft; }
+                        SettingsToggleRow {
+                            title: "Tracker Protection";
+                            subtitle: "Blocks analytics & third-party trackers";
+                            checked: root.tracker-block-on;
+                            toggled(v) => { root.toggle-trackers(v); }
+                        }
+                        Rectangle { height: 1px; background: NovaTheme.border-soft; }
+                        SettingsToggleRow {
+                            title: "Strip Tracking Params";
+                            subtitle: "Removes utm_*, fbclid, gclid from URLs";
+                            checked: root.strip-params-on;
+                            toggled(v) => { root.toggle-strip-params(v); }
+                        }
+                        Rectangle { height: 1px; background: NovaTheme.border-soft; }
+                        SettingsToggleRow {
+                            title: "HTTPS-Only Mode";
+                            subtitle: "Upgrades plain http:// links to https://";
+                            checked: root.https-only-on;
+                            toggled(v) => { root.toggle-https(v); }
+                        }
+                    }
+                }
+
+                // Add Custom Rule Card
+                GlassCard {
+                    corner-radius: 20px;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        Text {
+                            text: "CUSTOM RULE / ALLOWLIST";
+                            color: NovaTheme.text-secondary;
+                            font-family: NovaTheme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 700;
+                            letter-spacing: 1.2px;
+                        }
+                        Rectangle {
+                            height: 40px;
+                            border-radius: 12px;
+                            background: NovaTheme.elevated;
+                            TextInput {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: parent.height;
+                                text <=> root.rule-input;
+                                color: NovaTheme.text-primary;
+                                font-family: NovaTheme.font-mono;
+                                font-size: 12.5px;
+                                vertical-alignment: center;
+                                single-line: true;
+                                if root.rule-input == "": Text {
+                                    text: "example.com or /ad-path/";
+                                    color: NovaTheme.text-muted;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            PrimaryButton {
+                                horizontal-stretch: 1;
+                                danger: true;
+                                label: "Block Host";
+                                clicked => {
+                                    if (root.rule-input != "") {
+                                        root.add-rule(root.rule-input, false);
+                                        root.rule-input = "";
+                                    }
+                                }
+                            }
+                            PrimaryButton {
+                                horizontal-stretch: 1;
+                                label: "Allow Site";
+                                clicked => {
+                                    if (root.rule-input != "") {
+                                        root.add-rule(root.rule-input, true);
+                                        root.rule-input = "";
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Custom Rules List
+                for rule in root.custom-rules: GlassCard {
+                    height: 50px;
+                    corner-radius: 14px;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 10px;
+                        spacing: 10px;
+                        alignment: center;
+                        Text {
+                            text: rule.is-allowlist ? "ALLOW" : "BLOCK";
+                            color: rule.is-allowlist ? NovaTheme.secure : NovaTheme.danger;
+                            font-family: NovaTheme.font-mono;
+                            font-size: 10px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: rule.pattern;
+                            color: NovaTheme.text-primary;
+                            font-family: NovaTheme.font-mono;
+                            font-size: 12px;
+                            overflow: elide;
+                        }
+                        NovaIconButton {
+                            label: "×";
+                            btn-size: 30px;
+                            bg-color: NovaTheme.elevated;
+                            clicked => { root.delete-rule(rule.id); }
+                        }
+                    }
+                }
+
+                // Recent Blocked Feed
+                if root.recent-blocked.length > 0: Text {
+                    text: "RECENTLY BLOCKED";
+                    color: NovaTheme.text-secondary;
+                    font-family: NovaTheme.font-mono;
+                    font-size: 10.5px;
+                    font-weight: 700;
+                    letter-spacing: 1.2px;
+                }
+                for entry in root.recent-blocked: GlassCard {
+                    height: 54px;
+                    corner-radius: 14px;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 10px;
+                        alignment: center;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            Text {
+                                text: entry.host;
+                                color: NovaTheme.text-primary;
+                                font-family: NovaTheme.font-mono;
+                                font-size: 12px;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: entry.reason + " on " + entry.page-host;
+                                color: NovaTheme.text-secondary;
+                                font-size: 10.5px;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    in property <int> theme-mode: 0;
+    in property <int> search-engine-idx: 0;
+    in property <bool> javascript-on: true;
+    in property <bool> auto-dark-on: true;
+    in property <bool> desktop-mode-on: false;
+    in property <bool> popup-block-on: true;
+    in property <bool> reduced-motion-on: false;
+    in property <bool> vault-lock-on: false;
+    in property <int> text-zoom: 100;
+    in property <int> bundled-rules: 0;
+
+    callback back-clicked();
+    callback theme-changed(int);
+    callback search-engine-changed(int);
+    callback toggle-js(bool);
+    callback toggle-auto-dark(bool);
+    callback toggle-desktop(bool);
+    callback toggle-popup(bool);
+    callback toggle-reduced-motion(bool);
+    callback toggle-vault-lock(bool);
+    callback change-zoom(int);
+
+    VerticalLayout {
+        padding-bottom: 92px;
+        ToolHeader {
+            title: "Settings";
+            subtitle: "Nova Browser v2.0 • Pure Rust";
+            back-clicked => { root.back-clicked(); }
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: max(self.height, s-list.preferred-height + 36px);
+            interactive: true;
+
+            s-list := VerticalLayout {
+                padding: 16px;
+                spacing: 14px;
+                alignment: start;
+
+                // Appearance
+                GlassCard {
+                    corner-radius: 20px;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 12px;
+                        Text {
+                            text: "APPEARANCE";
+                            color: NovaTheme.text-secondary;
+                            font-family: NovaTheme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 700;
+                            letter-spacing: 1.2px;
+                        }
+                        SegmentedLens3 {
+                            label-0: "System";
+                            label-1: "Dark";
+                            label-2: "Light";
+                            selected: root.theme-mode;
+                            changed(i) => { root.theme-changed(i); }
+                        }
+                        SettingsToggleRow {
+                            title: "Website Dark Mode";
+                            subtitle: "Force algorithmic dark mode on web pages";
+                            checked: root.auto-dark-on;
+                            toggled(v) => { root.toggle-auto-dark(v); }
+                        }
+                        SettingsToggleRow {
+                            title: "Reduced Motion";
+                            subtitle: "Disable transition & spring animations";
+                            checked: root.reduced-motion-on;
+                            toggled(v) => { root.toggle-reduced-motion(v); }
+                        }
+                    }
+                }
+
+                // Search Engine
+                GlassCard {
+                    corner-radius: 20px;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        Text {
+                            text: "SEARCH ENGINE";
+                            color: NovaTheme.text-secondary;
+                            font-family: NovaTheme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 700;
+                            letter-spacing: 1.2px;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for label[idx] in ["Google", "DDG", "Bing", "Brave", "Yahoo"]: Rectangle {
+                                horizontal-stretch: 1;
+                                height: 36px;
+                                border-radius: 12px;
+                                background: root.search-engine-idx == idx ? NovaTheme.accent-soft : NovaTheme.elevated;
+                                border-width: 1px;
+                                border-color: root.search-engine-idx == idx ? NovaTheme.accent : NovaTheme.border-soft;
+                                Text {
+                                    text: label;
+                                    color: root.search-engine-idx == idx ? NovaTheme.accent : NovaTheme.text-secondary;
+                                    font-family: NovaTheme.font-sans;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { root.search-engine-changed(idx); } }
+                            }
+                        }
+                    }
+                }
+
+                // Web Engine Controls
+                GlassCard {
+                    corner-radius: 20px;
+                    VerticalLayout {
+                        SettingsToggleRow {
+                            title: "JavaScript";
+                            subtitle: "Required for modern interactive websites";
+                            checked: root.javascript-on;
+                            toggled(v) => { root.toggle-js(v); }
+                        }
+                        Rectangle { height: 1px; background: NovaTheme.border-soft; }
+                        SettingsToggleRow {
+                            title: "Desktop Site Mode";
+                            subtitle: "Request desktop layouts by default";
+                            checked: root.desktop-mode-on;
+                            toggled(v) => { root.toggle-desktop(v); }
+                        }
+                        Rectangle { height: 1px; background: NovaTheme.border-soft; }
+                        SettingsToggleRow {
+                            title: "Popup Blocker";
+                            subtitle: "Prevent unwanted popup windows";
+                            checked: root.popup-block-on;
+                            toggled(v) => { root.toggle-popup(v); }
+                        }
+                        Rectangle { height: 1px; background: NovaTheme.border-soft; }
+                        SettingsToggleRow {
+                            title: "Vault PIN Lock";
+                            subtitle: "Require default PIN (2580) for Private tabs";
+                            checked: root.vault-lock-on;
+                            toggled(v) => { root.toggle-vault-lock(v); }
+                        }
+                        Rectangle { height: 1px; background: NovaTheme.border-soft; }
+                        HorizontalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+                            alignment: center;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "Text Zoom";
+                                color: NovaTheme.text-primary;
+                                font-family: NovaTheme.font-sans;
+                                font-size: 13.5px;
+                                font-weight: 600;
+                            }
+                            NovaIconButton {
+                                label: "−";
+                                btn-size: 34px;
+                                bg-color: NovaTheme.elevated;
+                                clicked => { root.change-zoom(-10); }
+                            }
+                            Text {
+                                width: 48px;
+                                text: root.text-zoom + "%";
+                                color: NovaTheme.accent;
+                                font-family: NovaTheme.font-mono;
+                                font-size: 12.5px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                            }
+                            NovaIconButton {
+                                label: "+";
+                                btn-size: 34px;
+                                bg-color: NovaTheme.elevated;
+                                clicked => { root.change-zoom(10); }
+                            }
+                        }
+                    }
+                }
+
+                // About Card
+                GlassCard {
+                    corner-radius: 20px;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 6px;
+                        Text {
+                            text: "Nova Browser v2.0.0 — Pure Rust Edition";
+                            color: NovaTheme.text-primary;
+                            font-family: NovaTheme.font-display;
+                            font-size: 14.5px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: "UI: Slint 1.19 GPU-Accelerated Native Engine\nCore: nova-core (zero-GC AdBlock with " + root.bundled-rules + " rules, SHA-256 Vault, DNS NetShield, Magic-Byte Detector)\nWeb Engine: Android System Chromium WebView via JNI";
+                            color: NovaTheme.text-secondary;
+                            font-family: NovaTheme.font-sans;
+                            font-size: 11.5px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component VaultPinOverlay inherits Rectangle {
+    in property <bool> is-open: false;
+    in property <string> entered: "";
+    in property <string> error-msg: "";
+    callback digit-pressed(string);
+    callback backspace-pressed();
+    callback cancel-pressed();
+    callback biometric-pressed();
+
+    visible: root.is-open;
+    background: NovaTheme.overlay-scrim;
+    TouchArea {}
+
+    GlassCard {
+        x: (parent.width - min(320px, parent.width - 36px)) / 2;
+        y: (parent.height - 462px) / 2;
+        width: min(320px, parent.width - 36px);
+        height: 462px;
+        corner-radius: 26px;
+        strong: true;
+
+        VerticalLayout {
+            padding: 22px;
+            spacing: 14px;
+            alignment: center;
+
+            Text {
+                text: "NOVA VAULT";
+                color: #C4B5FD;
+                font-family: NovaTheme.font-display;
+                font-size: 20px;
+                font-weight: 700;
+                letter-spacing: 2px;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: root.error-msg != "" ? root.error-msg : "Enter 4-digit PIN (default 2580)";
+                color: root.error-msg != "" ? NovaTheme.danger : NovaTheme.text-secondary;
+                font-size: 12px;
+                horizontal-alignment: center;
+            }
+
+            // Animated PIN Dots
+            HorizontalLayout {
+                alignment: center;
+                spacing: 16px;
+                for i in [0, 1, 2, 3]: Rectangle {
+                    width: 14px;
+                    height: 14px;
+                    border-radius: 7px;
+                    background: i < root.entered.character-count ? #A78BFA : NovaTheme.elevated;
+                    border-width: 1.5px;
+                    border-color: i < root.entered.character-count ? #C4B5FD : NovaTheme.border;
+                    animate background, border-color { duration: 120ms; }
+                }
+            }
+
+            for row in [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"]]: HorizontalLayout {
+                alignment: center;
+                spacing: 14px;
+                for d in row: NovaIconButton {
+                    label: d;
+                    btn-size: 56px;
+                    font-size: 20px;
+                    bg-color: NovaTheme.elevated;
+                    clicked => { root.digit-pressed(d); }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 14px;
+                NovaIconButton {
+                    label: "×";
+                    btn-size: 56px;
+                    font-size: 20px;
+                    bg-color: transparent;
+                    clicked => { root.cancel-pressed(); }
+                }
+                NovaIconButton {
+                    label: "0";
+                    btn-size: 56px;
+                    font-size: 20px;
+                    bg-color: NovaTheme.elevated;
+                    clicked => { root.digit-pressed("0"); }
+                }
+                NovaIconButton {
+                    label: "⌫";
+                    btn-size: 56px;
+                    font-size: 18px;
+                    bg-color: transparent;
+                    clicked => { root.backspace-pressed(); }
+                }
+            }
+
+            PrimaryButton {
+                label: "Use Fingerprint / Biometric";
+                clicked => { root.biometric-pressed(); }
+            }
+        }
+    }
+}

@@ -1,0 +1,113 @@
+// Nova Browser Pure Rust Theme Tokens (Metallic Graphite Dark / Brushed Silver Light / Incognito Stealth)
+export global NovaTheme {
+    in-out property <bool> is-dark: true;
+    in-out property <bool> is-incognito: false;
+    in-out property <int> theme-mode: 0; // 0 = System, 1 = Dark, 2 = Light
+    in-out property <bool> reduced-motion: false;
+    in-out property <length> safe-top: 28px;
+    in-out property <length> safe-bottom: 16px;
+
+    // Core Backgrounds
+    out property <color> bg: is-incognito ? #0C0A10 : (is-dark ? #0E1014 : #F3F4F6);
+    out property <color> surface: is-incognito ? #17131E : (is-dark ? #161920 : #FFFFFF);
+    out property <color> elevated: is-incognito ? #221C2C : (is-dark ? #1F242E : #ECEFF3);
+    out property <color> glass-bg: is-incognito ? #17131EEB : (is-dark ? #161920E6 : #FFFFFFEC);
+    out property <color> glass-strong: is-incognito ? #1E1928F5 : (is-dark ? #1C2029F2 : #FFFFFFF6);
+
+    // Specular Borders
+    out property <color> border: is-incognito ? #332945 : (is-dark ? #2B3240 : #DCE2EC);
+    out property <color> border-soft: is-incognito ? #2B223B : (is-dark ? #232833 : #E5E9F0);
+    out property <color> specular-top: is-incognito ? #C4B5FD2E : (is-dark ? #FFFFFF1F : #FFFFFFD9);
+
+    // Accents
+    out property <color> accent: is-incognito ? #A78BFA : (is-dark ? #38BDF8 : #2563EB);
+    out property <color> accent-end: is-incognito ? #7C3AED : (is-dark ? #6366F1 : #4F46E5);
+    out property <color> accent-soft: is-incognito ? #A78BFA2B : (is-dark ? #38BDF821 : #2563EB18);
+    out property <color> accent-on: is-incognito ? #1C1033 : #FFFFFF;
+
+    // Typography
+    out property <color> text-primary: is-dark ? #F4F6FA : #0F172A;
+    out property <color> text-secondary: is-incognito ? #B8AECA : (is-dark ? #8C95A6 : #64748B);
+    out property <color> text-muted: is-incognito ? #887A9E : (is-dark ? #647084 : #94A3B8);
+
+    // Semantic Status
+    out property <color> secure: #22C55E;
+    out property <color> warning: #F59E0B;
+    out property <color> danger: #EF4444;
+    out property <color> overlay-scrim: is-dark ? #00000088 : #0F172A55;
+
+    // Animation Durations (respects Reduced Motion)
+    out property <duration> anim-fast: reduced-motion ? 0ms : 140ms;
+    out property <duration> anim-med: reduced-motion ? 0ms : 220ms;
+    out property <duration> anim-spring: reduced-motion ? 0ms : 280ms;
+
+    // Fonts
+    out property <string> font-sans: "Plus Jakarta Sans";
+    out property <string> font-display: "Space Grotesk";
+    out property <string> font-mono: "JetBrains Mono";
+}
+
+export struct TabModel {
+    id: int,
+    title: string,
+    host: string,
+    url: string,
+    is-private: bool,
+    is-home: bool,
+    is-loading: bool,
+    progress: int,
+    is-active: bool,
+    badge-letter: string,
+}
+
+export struct ShortcutModel {
+    label: string,
+    badge: string,
+    url: string,
+    bg-color: color,
+}
+
+export struct BookmarkModel {
+    id: int,
+    title: string,
+    url: string,
+    folder: string,
+}
+
+export struct HistoryModel {
+    id: int,
+    title: string,
+    url: string,
+    host: string,
+    visit-count: int,
+}
+
+export struct DownloadModel {
+    id: int,
+    filename: string,
+    local-path: string,
+    media-kind: string,
+    size-label: string,
+    progress: int,
+    status: string,
+}
+
+export struct NoteModel {
+    id: int,
+    title: string,
+    body: string,
+}
+
+export struct BlockedEntryModel {
+    host: string,
+    page-host: string,
+    reason: string,
+    is-tracker: bool,
+}
+
+export struct RuleModel {
+    id: int,
+    pattern: string,
+    is-allowlist: bool,
+    enabled: bool,
+}

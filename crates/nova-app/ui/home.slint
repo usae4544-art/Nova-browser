@@ -1,0 +1,472 @@
+import { NovaTheme, ShortcutModel } from "theme.slint";
+import { GlassCard, QuickActionChip, ToggleSwitch } from "components.slint";
+
+export component HomePage inherits Flickable {
+    in property <bool> is-private: false;
+    in property <bool> ad-block-on: true;
+    in property <int> total-blocked: 0;
+    in property <int> ads-blocked: 0;
+    in property <int> trackers-blocked: 0;
+    in property <int> bundled-rules: 0;
+    in property <string> search-engine-name: "Google";
+    in property <[ShortcutModel]> shortcuts;
+    in-out property <string> home-query: "";
+    in property <float> pulse-phase: 0.0;
+
+    callback submit-query(string);
+    callback open-url(string);
+    callback open-tool(string);
+    callback toggle-private();
+    callback toggle-shield(bool);
+    callback open-qr();
+
+    content-height: max(self.height, layout.preferred-height + 120px);
+    interactive: true;
+
+    layout := VerticalLayout {
+        width: parent.width;
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 22px;
+        padding-bottom: 110px;
+        spacing: 20px;
+        alignment: start;
+
+        // Animated Nova Orb & Wordmark Hero
+        VerticalLayout {
+            spacing: 10px;
+            alignment: center;
+
+            Rectangle {
+                height: 82px;
+                width: parent.width;
+
+                // Breathing halo glow
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 78px + root.pulse-phase * 14px;
+                    height: 78px + root.pulse-phase * 14px;
+                    border-radius: self.width / 2;
+                    background: @radial-gradient(circle, NovaTheme.accent-soft 0%, transparent 72%);
+                }
+
+                // Glass Icon Frame
+                Rectangle {
+                    x: (parent.width - 66px) / 2;
+                    y: (parent.height - 66px) / 2;
+                    width: 66px;
+                    height: 66px;
+                    border-radius: 20px;
+                    background: NovaTheme.surface;
+                    border-width: 1px;
+                    border-color: NovaTheme.border;
+                    clip: true;
+
+                    Image {
+                        width: 62px;
+                        height: 62px;
+                        x: 2px;
+                        y: 2px;
+                        source: @image-url("assets/img_nova_icon_fg.png");
+                        image-fit: contain;
+                    }
+                }
+            }
+
+            Text {
+                text: root.is-private ? "NOVA VAULT" : "NOVA";
+                color: NovaTheme.text-primary;
+                font-family: NovaTheme.font-display;
+                font-size: 28px;
+                font-weight: 700;
+                letter-spacing: 3px;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: root.is-private
+                    ? "Incognito session • Zero history • Ephemeral cache"
+                    : "Pure Rust Engine • Smooth GPU UI • " + (root.bundled-rules > 0 ? Math.round(root.bundled-rules / 1000) + "K+ Shield Rules" : "Shield Ready");
+                color: root.is-private ? NovaTheme.accent : NovaTheme.text-secondary;
+                font-family: NovaTheme.font-sans;
+                font-size: 12px;
+                font-weight: 500;
+                horizontal-alignment: center;
+            }
+        }
+
+        // Floating Liquid Glass Home Search Capsule
+        GlassCard {
+            height: 54px;
+            corner-radius: 27px;
+            strong: true;
+            highlighted: search-input.has-focus;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 8px;
+                spacing: 10px;
+                alignment: center;
+
+                Text {
+                    text: "⌕";
+                    color: NovaTheme.accent;
+                    font-family: NovaTheme.font-display;
+                    font-size: 20px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                search-input := TextInput {
+                    horizontal-stretch: 1;
+                    text <=> root.home-query;
+                    color: NovaTheme.text-primary;
+                    font-family: NovaTheme.font-sans;
+                    font-size: 14.5px;
+                    single-line: true;
+                    vertical-alignment: center;
+                    accepted => {
+                        if (root.home-query != "") {
+                            root.submit-query(root.home-query);
+                        }
+                    }
+
+                    if root.home-query == "": Text {
+                        text: "Search " + root.search-engine-name + " or enter URL…";
+                        color: NovaTheme.text-muted;
+                        font-family: NovaTheme.font-sans;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 20px;
+                    background: @linear-gradient(135deg, NovaTheme.accent 0%, NovaTheme.accent-end 100%);
+                    opacity: go-touch.pressed ? 0.82 : 1.0;
+                    animate opacity { duration: NovaTheme.anim-fast; }
+
+                    Text {
+                        text: "→";
+                        color: #FFFFFF;
+                        font-family: NovaTheme.font-display;
+                        font-size: 18px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    go-touch := TouchArea {
+                        clicked => {
+                            if (root.home-query != "") {
+                                root.submit-query(root.home-query);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Full-width sliding Quick Actions chips row (v1.0.21 layout)
+        Flickable {
+            height: 40px;
+            content-width: chips-row.preferred-width + 8px;
+            interactive: true;
+
+            chips-row := HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+
+                QuickActionChip {
+                    icon-text: "◈";
+                    label: "Shield";
+                    active: root.ad-block-on;
+                    tint: NovaTheme.secure;
+                    clicked => { root.open-tool("privacy"); }
+                }
+                QuickActionChip {
+                    icon-text: "⊞";
+                    label: "QR Scan";
+                    tint: NovaTheme.accent;
+                    clicked => { root.open-qr(); }
+                }
+                QuickActionChip {
+                    icon-text: "◐";
+                    label: root.is-private ? "Normal" : "Private";
+                    active: root.is-private;
+                    tint: #A78BFA;
+                    clicked => { root.toggle-private(); }
+                }
+                QuickActionChip {
+                    icon-text: "★";
+                    label: "Bookmarks";
+                    clicked => { root.open-tool("bookmarks"); }
+                }
+                QuickActionChip {
+                    icon-text: "↻";
+                    label: "History";
+                    clicked => { root.open-tool("history"); }
+                }
+                QuickActionChip {
+                    icon-text: "↓";
+                    label: "Downloads";
+                    clicked => { root.open-tool("downloads"); }
+                }
+                QuickActionChip {
+                    icon-text: "≡";
+                    label: "Notes";
+                    clicked => { root.open-tool("notes"); }
+                }
+                QuickActionChip {
+                    icon-text: "⚙";
+                    label: "Settings";
+                    clicked => { root.open-tool("settings"); }
+                }
+            }
+        }
+
+        // Speed Dial Grid (2 rows × 4 columns)
+        GlassCard {
+            corner-radius: 22px;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    Text {
+                        text: "QUICK ACCESS";
+                        color: NovaTheme.text-secondary;
+                        font-family: NovaTheme.font-mono;
+                        font-size: 11px;
+                        font-weight: 700;
+                        letter-spacing: 1.2px;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: root.shortcuts.length + " sites";
+                        color: NovaTheme.text-muted;
+                        font-family: NovaTheme.font-sans;
+                        font-size: 11px;
+                    }
+                }
+
+                // Row 1
+                HorizontalLayout {
+                    spacing: 10px;
+                    for s[idx] in root.shortcuts: Rectangle {
+                        visible: idx < 4;
+                        height: idx < 4 ? 76px : 0px;
+                        horizontal-stretch: idx < 4 ? 1 : 0;
+                        border-radius: 16px;
+                        background: tile-touch-1.pressed ? NovaTheme.elevated : transparent;
+                        animate background { duration: NovaTheme.anim-fast; }
+
+                        VerticalLayout {
+                            spacing: 6px;
+                            alignment: center;
+                            Rectangle {
+                                x: (parent.width - 46px) / 2;
+                                width: 46px;
+                                height: 46px;
+                                border-radius: 15px;
+                                background: s.bg-color;
+                                drop-shadow-blur: 10px;
+                                drop-shadow-offset-y: 3px;
+                                drop-shadow-color: #00000033;
+                                Text {
+                                    text: s.badge;
+                                    color: #FFFFFF;
+                                    font-family: NovaTheme.font-display;
+                                    font-size: 17px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: s.label;
+                                color: NovaTheme.text-primary;
+                                font-family: NovaTheme.font-sans;
+                                font-size: 11px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+
+                        tile-touch-1 := TouchArea {
+                            clicked => { root.open-url(s.url); }
+                        }
+                    }
+                }
+
+                // Row 2
+                HorizontalLayout {
+                    spacing: 10px;
+                    for s[idx] in root.shortcuts: Rectangle {
+                        visible: idx >= 4 && idx < 8;
+                        height: idx >= 4 && idx < 8 ? 76px : 0px;
+                        horizontal-stretch: idx >= 4 && idx < 8 ? 1 : 0;
+                        border-radius: 16px;
+                        background: tile-touch-2.pressed ? NovaTheme.elevated : transparent;
+                        animate background { duration: NovaTheme.anim-fast; }
+
+                        VerticalLayout {
+                            spacing: 6px;
+                            alignment: center;
+                            Rectangle {
+                                x: (parent.width - 46px) / 2;
+                                width: 46px;
+                                height: 46px;
+                                border-radius: 15px;
+                                background: s.bg-color;
+                                drop-shadow-blur: 10px;
+                                drop-shadow-offset-y: 3px;
+                                drop-shadow-color: #00000033;
+                                Text {
+                                    text: s.badge;
+                                    color: #FFFFFF;
+                                    font-family: NovaTheme.font-display;
+                                    font-size: 17px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: s.label;
+                                color: NovaTheme.text-primary;
+                                font-family: NovaTheme.font-sans;
+                                font-size: 11px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+
+                        tile-touch-2 := TouchArea {
+                            clicked => { root.open-url(s.url); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Live Shield Telemetry Glass Card
+        GlassCard {
+            corner-radius: 22px;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: center;
+
+                    Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 12px;
+                        background: root.ad-block-on ? #22C55E22 : NovaTheme.elevated;
+                        Text {
+                            text: "◈";
+                            color: root.ad-block-on ? NovaTheme.secure : NovaTheme.text-muted;
+                            font-family: NovaTheme.font-display;
+                            font-size: 19px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: root.ad-block-on ? "Nova Rust Shield Active" : "Nova Shield Paused";
+                            color: NovaTheme.text-primary;
+                            font-family: NovaTheme.font-display;
+                            font-size: 14.5px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: "Native zero-GC filtering via JNI";
+                            color: NovaTheme.text-secondary;
+                            font-family: NovaTheme.font-sans;
+                            font-size: 11.5px;
+                        }
+                    }
+
+                    ToggleSwitch {
+                        checked: root.ad-block-on;
+                        toggled(val) => { root.toggle-shield(val); }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: NovaTheme.border-soft;
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: root.total-blocked;
+                            color: NovaTheme.accent;
+                            font-family: NovaTheme.font-mono;
+                            font-size: 20px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: "Blocked Total";
+                            color: NovaTheme.text-muted;
+                            font-family: NovaTheme.font-sans;
+                            font-size: 10.5px;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: root.ads-blocked;
+                            color: NovaTheme.secure;
+                            font-family: NovaTheme.font-mono;
+                            font-size: 20px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: "Ads Stopped";
+                            color: NovaTheme.text-muted;
+                            font-family: NovaTheme.font-sans;
+                            font-size: 10.5px;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: root.trackers-blocked;
+                            color: #A78BFA;
+                            font-family: NovaTheme.font-mono;
+                            font-size: 20px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: "Trackers";
+                            color: NovaTheme.text-muted;
+                            font-family: NovaTheme.font-sans;
+                            font-size: 10.5px;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

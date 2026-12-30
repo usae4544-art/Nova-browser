@@ -1,0 +1,58 @@
+name: Build Nova Browser (Pure Rust + Slint APK)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/**'
+      - 'android-rust/**'
+      - 'build-rust-apk.sh'
+      - '.github/workflows/build-rust-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  build-rust-apk:
+    name: Build Pure Rust Slint APK (arm64-v8a)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install Rust toolchain + Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Install Android NDK 27.2
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+
+      - name: Run nova-core unit tests
+        run: cargo test -p nova-core
+
+      - name: Build Pure Rust APK
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: |
+          chmod +x build-rust-apk.sh gradlew
+          ./build-rust-apk.sh
+
+      - name: Upload Rust APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-browser-rust-arm64
+          path: android-rust/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14

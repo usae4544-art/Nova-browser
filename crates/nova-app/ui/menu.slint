@@ -1,0 +1,314 @@
+import { NovaTheme } from "theme.slint";
+import { GlassCard, NovaIconButton, SegmentedLens3 } from "components.slint";
+
+component MenuToggleTile inherits Rectangle {
+    in property <string> icon-text: "•";
+    in property <string> label: "Toggle";
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 62px;
+    border-radius: 16px;
+    background: active ? NovaTheme.accent-soft : NovaTheme.elevated;
+    border-width: 1px;
+    border-color: active ? NovaTheme.accent : NovaTheme.border-soft;
+    opacity: t.pressed ? 0.82 : 1.0;
+
+    animate background, border-color, opacity { duration: NovaTheme.anim-fast; }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        Text {
+            text: root.icon-text;
+            color: active ? NovaTheme.accent : NovaTheme.text-secondary;
+            font-family: NovaTheme.font-display;
+            font-size: 16px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: root.label;
+            color: active ? NovaTheme.text-primary : NovaTheme.text-secondary;
+            font-family: NovaTheme.font-sans;
+            font-size: 10.5px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+    }
+
+    t := TouchArea { clicked => { root.clicked(); } }
+}
+
+component MenuActionTile inherits Rectangle {
+    in property <string> icon-text: "•";
+    in property <string> label: "Tool";
+    callback clicked();
+
+    height: 66px;
+    border-radius: 16px;
+    background: t.pressed ? NovaTheme.elevated : transparent;
+    animate background { duration: NovaTheme.anim-fast; }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 5px;
+        Rectangle {
+            x: (parent.width - 36px) / 2;
+            width: 36px;
+            height: 36px;
+            border-radius: 12px;
+            background: NovaTheme.elevated;
+            Text {
+                text: root.icon-text;
+                color: NovaTheme.text-primary;
+                font-family: NovaTheme.font-display;
+                font-size: 16px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: root.label;
+            color: NovaTheme.text-primary;
+            font-family: NovaTheme.font-sans;
+            font-size: 10.5px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+    }
+
+    t := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component BrowserMenuOverlay inherits Rectangle {
+    in property <bool> is-open: false;
+    in property <int> theme-mode: 0;
+    in property <bool> ad-block-on: true;
+    in property <bool> tracker-block-on: true;
+    in property <bool> https-only-on: false;
+    in property <bool> desktop-mode-on: false;
+    in property <bool> is-bookmarked: false;
+    in property <bool> can-bookmark: false;
+    in property <bool> vpn-active: false;
+    in property <bool> bg-audio-on: false;
+
+    callback close-menu();
+    callback theme-changed(int);
+    callback toggle-adblock();
+    callback toggle-trackers();
+    callback toggle-https();
+    callback toggle-desktop();
+    callback toggle-vpn();
+    callback toggle-bg-audio();
+    callback open-qr();
+    callback open-tool(string);
+    callback new-tab(bool);
+    callback toggle-bookmark();
+    callback reload-page();
+    callback copy-url();
+
+    visible: root.is-open;
+    background: root.is-open ? NovaTheme.overlay-scrim : transparent;
+    animate background { duration: NovaTheme.anim-med; }
+
+    // Tap scrim to dismiss
+    TouchArea {
+        clicked => { root.close-menu(); }
+    }
+
+    sheet := GlassCard {
+        x: 12px;
+        width: parent.width - 24px;
+        y: root.is-open ? parent.height - self.height - NovaTheme.safe-bottom - 14px : parent.height + 40px;
+        height: content.preferred-height + 28px;
+        corner-radius: 26px;
+        strong: true;
+
+        animate y {
+            duration: NovaTheme.anim-spring;
+            easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+        }
+
+        // Swallow clicks inside sheet
+        TouchArea {}
+
+        content := VerticalLayout {
+            padding: 16px;
+            spacing: 14px;
+
+            // Header Handle + Page Bar
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: center;
+                Text {
+                    text: "NOVA MENU";
+                    color: NovaTheme.text-secondary;
+                    font-family: NovaTheme.font-mono;
+                    font-size: 11px;
+                    font-weight: 700;
+                    letter-spacing: 1.4px;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                NovaIconButton {
+                    label: "↻";
+                    btn-size: 36px;
+                    bg-color: NovaTheme.elevated;
+                    clicked => { root.reload-page(); root.close-menu(); }
+                }
+                NovaIconButton {
+                    label: root.is-bookmarked ? "★" : "☆";
+                    text-color: root.is-bookmarked ? NovaTheme.warning : NovaTheme.text-primary;
+                    btn-size: 36px;
+                    bg-color: NovaTheme.elevated;
+                    enabled: root.can-bookmark;
+                    clicked => { root.toggle-bookmark(); root.close-menu(); }
+                }
+                NovaIconButton {
+                    label: "⧉";
+                    btn-size: 36px;
+                    bg-color: NovaTheme.elevated;
+                    clicked => { root.copy-url(); root.close-menu(); }
+                }
+                NovaIconButton {
+                    label: "×";
+                    btn-size: 36px;
+                    bg-color: NovaTheme.elevated;
+                    clicked => { root.close-menu(); }
+                }
+            }
+
+            // Gliding Theme Switcher Lens
+            SegmentedLens3 {
+                label-0: "System";
+                label-1: "Dark";
+                label-2: "Light";
+                selected: root.theme-mode;
+                changed(idx) => { root.theme-changed(idx); }
+            }
+
+            // 4 Quick Privacy/Browser Toggles
+            HorizontalLayout {
+                spacing: 8px;
+                MenuToggleTile {
+                    horizontal-stretch: 1;
+                    icon-text: "◈";
+                    label: "AdBlock";
+                    active: root.ad-block-on;
+                    clicked => { root.toggle-adblock(); }
+                }
+                MenuToggleTile {
+                    horizontal-stretch: 1;
+                    icon-text: "⊘";
+                    label: "Trackers";
+                    active: root.tracker-block-on;
+                    clicked => { root.toggle-trackers(); }
+                }
+                MenuToggleTile {
+                    horizontal-stretch: 1;
+                    icon-text: "▲";
+                    label: "HTTPS";
+                    active: root.https-only-on;
+                    clicked => { root.toggle-https(); }
+                }
+                MenuToggleTile {
+                    horizontal-stretch: 1;
+                    icon-text: "⊞";
+                    label: "Desktop";
+                    active: root.desktop-mode-on;
+                    clicked => { root.toggle-desktop(); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                MenuToggleTile {
+                    horizontal-stretch: 1;
+                    icon-text: "◆";
+                    label: root.vpn-active ? "VPN ON" : "VPN DNS";
+                    active: root.vpn-active;
+                    clicked => { root.toggle-vpn(); }
+                }
+                MenuToggleTile {
+                    horizontal-stretch: 1;
+                    icon-text: "♪";
+                    label: root.bg-audio-on ? "Audio ON" : "BG Audio";
+                    active: root.bg-audio-on;
+                    clicked => { root.toggle-bg-audio(); }
+                }
+                MenuToggleTile {
+                    horizontal-stretch: 1;
+                    icon-text: "⌕";
+                    label: "QR Scan";
+                    active: false;
+                    clicked => { root.open-qr(); root.close-menu(); }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: NovaTheme.border-soft;
+            }
+
+            // Tools Grid Row 1
+            HorizontalLayout {
+                spacing: 6px;
+                MenuActionTile {
+                    horizontal-stretch: 1;
+                    icon-text: "+";
+                    label: "New Tab";
+                    clicked => { root.new-tab(false); root.close-menu(); }
+                }
+                MenuActionTile {
+                    horizontal-stretch: 1;
+                    icon-text: "◐";
+                    label: "Private";
+                    clicked => { root.new-tab(true); root.close-menu(); }
+                }
+                MenuActionTile {
+                    horizontal-stretch: 1;
+                    icon-text: "★";
+                    label: "Bookmarks";
+                    clicked => { root.open-tool("bookmarks"); root.close-menu(); }
+                }
+                MenuActionTile {
+                    horizontal-stretch: 1;
+                    icon-text: "↻";
+                    label: "History";
+                    clicked => { root.open-tool("history"); root.close-menu(); }
+                }
+            }
+
+            // Tools Grid Row 2
+            HorizontalLayout {
+                spacing: 6px;
+                MenuActionTile {
+                    horizontal-stretch: 1;
+                    icon-text: "↓";
+                    label: "Downloads";
+                    clicked => { root.open-tool("downloads"); root.close-menu(); }
+                }
+                MenuActionTile {
+                    horizontal-stretch: 1;
+                    icon-text: "≡";
+                    label: "Notes";
+                    clicked => { root.open-tool("notes"); root.close-menu(); }
+                }
+                MenuActionTile {
+                    horizontal-stretch: 1;
+                    icon-text: "◈";
+                    label: "Shield";
+                    clicked => { root.open-tool("privacy"); root.close-menu(); }
+                }
+                MenuActionTile {
+                    horizontal-stretch: 1;
+                    icon-text: "⚙";
+                    label: "Settings";
+                    clicked => { root.open-tool("settings"); root.close-menu(); }
+                }
+            }
+        }
+    }
+}
