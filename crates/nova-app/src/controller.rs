@@ -45,6 +45,7 @@ pub struct AppController {
     pub pending_private_unlock: bool,
     pub vault_unlocked: bool,
     pub pulse_t: f32,
+    pub last_wv_state: Option<(bool, bool, i32, i32)>,
 }
 
 impl AppController {
@@ -79,9 +80,10 @@ impl AppController {
             pending_private_unlock: false,
             vault_unlocked: false,
             pulse_t: 0.0,
+            last_wv_state: None,
         }));
 
-        ctrl.borrow().sync_all();
+        ctrl.borrow_mut().sync_all();
         Self::bind_callbacks(ui, &ctrl);
         Self::start_ambient_timers(ui, &ctrl);
 
@@ -163,7 +165,7 @@ impl AppController {
         crate::android_bridge::sync_system_bars(effective_dark);
     }
 
-    pub fn sync_all(&self) {
+    pub fn sync_all(&mut self) {
         let Some(ui) = self.ui.upgrade() else {
             return;
         };
@@ -343,7 +345,7 @@ impl AppController {
         ui.set_recent_blocked(ModelRc::new(VecModel::from(recent)));
     }
 
-    pub fn sync_webview_visibility(&self, ui: &MainWindow) {
+    pub fn sync_webview_visibility(&mut self, ui: &MainWindow) {
         let show = ui.get_active_route().as_str() == "web"
             && !ui.get_menu_open()
             && !ui.get_vault_prompt_open();
@@ -355,12 +357,21 @@ impl AppController {
             crate::android_bridge::set_back_should_handle(should_handle_back);
             let top_px = ui.get_webview_top_px();
             let bottom_px = ui.get_webview_bottom_px();
-            crate::android_bridge::set_webview_visible(
+            let key = (
                 show,
                 self.active_tab().is_private,
-                top_px,
-                bottom_px,
+                top_px.round() as i32,
+                bottom_px.round() as i32,
             );
+            if self.last_wv_state != Some(key) {
+                self.last_wv_state = Some(key);
+                crate::android_bridge::set_webview_visible(
+                    show,
+                    self.active_tab().is_private,
+                    top_px,
+                    bottom_px,
+                );
+            }
         }
         #[cfg(not(target_os = "android"))]
         let _ = show;
@@ -468,7 +479,7 @@ impl AppController {
         } else {
             self.state.tabs.retain(|t| t.id != id);
             if self.state.active_tab_id == id {
-                self.state.active_tab_id = self.state.tabs.last().unwrap().id;
+                self.state.active_tab_id = self.state.tabs.last().map(|t| t.id).unwrap_or(1);
             }
         }
         let is_home = self.active_tab().is_home();
@@ -542,7 +553,7 @@ impl AppController {
         {
             let c = ctrl.clone();
             ui.on_go_back(move || {
-                let b = c.borrow();
+                let mut b = c.borrow_mut();
                 if let Some(ui) = b.ui.upgrade() {
                     let route = ui.get_active_route().to_string();
                     if route == "web" && b.active_tab().can_go_back {
@@ -585,7 +596,7 @@ impl AppController {
         {
             let c = ctrl.clone();
             ui.on_open_route(move |route| {
-                let b = c.borrow();
+                let mut b = c.borrow_mut();
                 if let Some(ui) = b.ui.upgrade() {
                     ui.set_active_route(route);
                     b.sync_stats_only(&ui);
@@ -1050,6 +1061,42 @@ impl AppController {
     }
 
     fn start_ambient_timers(ui: &MainWindow, ctrl: &Rc<RefCell<Self>>) {
+        // Cinematic 4-pass VFX breakdown launch splash (Wireframe -> Engine -> Shield -> Portal Reveal)
+        if ctrl.borrow().state.settings.reduced_motion {
+            ui.set_splash_active(false);
+        } else {
+            let w1 = ui.as_weak();
+            Timer::single_shot(Duration::from_millis(320), move || {
+                if let Some(w) = w1.upgrade() {
+                    w.set_splash_step(1);
+                }
+            });
+            let w2 = ui.as_weak();
+            Timer::single_shot(Duration::from_millis(640), move || {
+                if let Some(w) = w2.upgrade() {
+                    w.set_splash_step(2);
+                }
+            });
+            let w3 = ui.as_weak();
+            Timer::single_shot(Duration::from_millis(980), move || {
+                if let Some(w) = w3.upgrade() {
+                    w.set_splash_step(3);
+                }
+            });
+            let w4 = ui.as_weak();
+            Timer::single_shot(Duration::from_millis(1320), move || {
+                if let Some(w) = w4.upgrade() {
+                    w.set_splash_opacity(0.0);
+                }
+            });
+            let w5 = ui.as_weak();
+            Timer::single_shot(Duration::from_millis(1700), move || {
+                if let Some(w) = w5.upgrade() {
+                    w.set_splash_active(false);
+                }
+            });
+        }
+
         // Smooth 30fps ambient orb pulse when Home screen is visible (pauses when reduced-motion is ON)
         let pulse_timer = Box::leak(Box::new(Timer::default()));
         let weak_ui = ui.as_weak();
@@ -1075,7 +1122,7 @@ impl AppController {
             let Some(w) = weak_ui2.upgrade() else {
                 return;
             };
-            let b = c2.borrow();
+            let mut b = c2.borrow_mut();
             b.sync_stats_only(&w);
             b.sync_webview_visibility(&w);
         });

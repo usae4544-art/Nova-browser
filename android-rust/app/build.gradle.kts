@@ -8,10 +8,10 @@ android {
 
     defaultConfig {
         applicationId = "com.novabrowser.rust"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 36
-        versionCode = 200
-        versionName = "2.0.0-rust"
+        versionCode = 201
+        versionName = "2.0.1-rust"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

@@ -2,13 +2,16 @@
 
 use crate::controller::{global_adblock, AppController};
 use crate::MainWindow;
-use jni::objects::{GlobalRef, JByteArray, JClass, JString};
+use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JString};
 use jni::sys::{jboolean, jbyteArray, jint, jlong, jstring};
 use jni::{JNIEnv, JavaVM};
 use nova_core::{dns, magic, qr, BrowserSettings, DownloadItem};
 use slint::ComponentHandle;
 use std::cell::RefCell;
+use std::mem::ManuallyDrop;
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 struct AndroidHandle {
@@ -17,11 +20,24 @@ struct AndroidHandle {
 }
 
 static ANDROID_HANDLE: OnceLock<AndroidHandle> = OnceLock::new();
-static BACK_SHOULD_HANDLE: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+static CACHED_FILES_DIR: OnceLock<PathBuf> = OnceLock::new();
+static BACK_SHOULD_HANDLE: AtomicBool = AtomicBool::new(false);
+static ACTIVITY_READY: AtomicBool = AtomicBool::new(false);
 
 pub fn set_back_should_handle(handle: bool) {
-    BACK_SHOULD_HANDLE.store(handle, std::sync::atomic::Ordering::Relaxed);
+    BACK_SHOULD_HANDLE.store(handle, Ordering::Relaxed);
+}
+
+pub fn set_cached_files_dir(dir: PathBuf) {
+    let _ = CACHED_FILES_DIR.set(dir);
+}
+
+pub fn cached_files_dir() -> Option<&'static PathBuf> {
+    CACHED_FILES_DIR.get()
+}
+
+pub fn is_activity_ready() -> bool {
+    ACTIVITY_READY.load(Ordering::Relaxed)
 }
 
 thread_local! {
@@ -29,7 +45,13 @@ thread_local! {
 }
 
 pub fn init_handle(app: &android_activity::AndroidApp) {
-    let vm = match unsafe { JavaVM::from_raw(app.vm_as_ptr() as *mut _) } {
+    let vm_ptr = app.vm_as_ptr();
+    let act_ptr = app.activity_as_ptr();
+    if vm_ptr.is_null() || act_ptr.is_null() {
+        log::error!("AndroidApp returned null vm or activity pointer");
+        return;
+    }
+    let vm = match unsafe { JavaVM::from_raw(vm_ptr as *mut _) } {
         Ok(vm) => vm,
         Err(e) => {
             log::error!("Failed to attach JavaVM: {e:?}");
@@ -37,17 +59,24 @@ pub fn init_handle(app: &android_activity::AndroidApp) {
         }
     };
     let global_opt = {
-        let Ok(env) = vm.attach_current_thread() else {
+        let Ok(mut env) = vm.attach_current_thread() else {
+            log::error!("attach_current_thread failed in init_handle");
             return;
         };
-        let obj = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr() as *mut _) };
-        env.new_global_ref(obj).ok()
+        // Wrap in ManuallyDrop so we never call DeleteLocalRef on ANativeActivity->clazz
+        let obj = ManuallyDrop::new(unsafe { JObject::from_raw(act_ptr as *mut _) });
+        let res = env.new_global_ref(&*obj).ok();
+        clear_jni_exception(&mut env, "init_handle");
+        res
     };
     if let Some(global) = global_opt {
         let _ = ANDROID_HANDLE.set(AndroidHandle {
             vm,
             activity: global,
         });
+        log::info!("AndroidHandle initialized");
+    } else {
+        log::error!("Failed to create GlobalRef for NovaActivity");
     }
 }
 
@@ -57,22 +86,39 @@ pub fn register_controller(ctrl: Rc<RefCell<AppController>>) {
     });
 }
 
-pub fn app_files_dir() -> std::path::PathBuf {
-    with_env(|env, act| {
+fn clear_jni_exception(env: &mut JNIEnv, ctx: &str) -> bool {
+    if env.exception_check().unwrap_or(false) {
+        log::error!("JNI exception caught in {ctx}");
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+        true
+    } else {
+        false
+    }
+}
+
+pub fn app_files_dir() -> PathBuf {
+    if let Some(cached) = CACHED_FILES_DIR.get() {
+        return cached.clone();
+    }
+    with_env("getNovaFilesDir", |env, act| {
         let dir_obj = env
             .call_method(act, "getNovaFilesDir", "()Ljava/lang/String;", &[])
             .ok()?
             .l()
             .ok()?;
+        if dir_obj.is_null() {
+            return None;
+        }
         let jstr = JString::from(dir_obj);
         let s: String = env.get_string(&jstr).ok()?.into();
-        Some(std::path::PathBuf::from(s))
+        Some(PathBuf::from(s))
     })
-    .unwrap_or_else(|| std::path::PathBuf::from("/data/local/tmp/nova_rust"))
+    .unwrap_or_else(|| PathBuf::from("/data/data/com.novabrowser.rust/files"))
 }
 
 pub fn load_url(url: &str, is_private: bool) {
-    with_env(|env, act| {
+    with_env("loadUrlInWebView", |env, act| {
         let jurl = env.new_string(url).ok()?;
         let _ = env.call_method(
             act,
@@ -85,7 +131,10 @@ pub fn load_url(url: &str, is_private: bool) {
 }
 
 pub fn set_webview_visible(visible: bool, is_private: bool, top_dp: f32, bottom_dp: f32) {
-    with_env(|env, act| {
+    if !is_activity_ready() && !visible {
+        return;
+    }
+    with_env("setWebViewVisible", |env, act| {
         let _ = env.call_method(
             act,
             "setWebViewVisible",
@@ -102,35 +151,35 @@ pub fn set_webview_visible(visible: bool, is_private: bool, top_dp: f32, bottom_
 }
 
 pub fn go_back() {
-    with_env(|env, act| {
+    with_env("webViewGoBack", |env, act| {
         let _ = env.call_method(act, "webViewGoBack", "()V", &[]);
         Some(())
     });
 }
 
 pub fn go_forward() {
-    with_env(|env, act| {
+    with_env("webViewGoForward", |env, act| {
         let _ = env.call_method(act, "webViewGoForward", "()V", &[]);
         Some(())
     });
 }
 
 pub fn reload() {
-    with_env(|env, act| {
+    with_env("webViewReload", |env, act| {
         let _ = env.call_method(act, "webViewReload", "()V", &[]);
         Some(())
     });
 }
 
 pub fn stop_loading() {
-    with_env(|env, act| {
+    with_env("webViewStop", |env, act| {
         let _ = env.call_method(act, "webViewStop", "()V", &[]);
         Some(())
     });
 }
 
 pub fn apply_web_settings(settings: &BrowserSettings) {
-    with_env(|env, act| {
+    with_env("applyWebSettings", |env, act| {
         let _ = env.call_method(
             act,
             "applyWebSettings",
@@ -147,14 +196,14 @@ pub fn apply_web_settings(settings: &BrowserSettings) {
 }
 
 pub fn burn_private_session() {
-    with_env(|env, act| {
+    with_env("burnPrivateSession", |env, act| {
         let _ = env.call_method(act, "burnPrivateSession", "()V", &[]);
         Some(())
     });
 }
 
 pub fn copy_to_clipboard(text: &str) {
-    with_env(|env, act| {
+    with_env("copyText", |env, act| {
         let jtxt = env.new_string(text).ok()?;
         let _ = env.call_method(act, "copyText", "(Ljava/lang/String;)V", &[(&jtxt).into()]);
         Some(())
@@ -162,7 +211,10 @@ pub fn copy_to_clipboard(text: &str) {
 }
 
 pub fn sync_system_bars(is_dark: bool) {
-    with_env(|env, act| {
+    if !is_activity_ready() {
+        return;
+    }
+    with_env("syncSystemBars", |env, act| {
         let _ = env.call_method(
             act,
             "syncSystemBars",
@@ -174,7 +226,7 @@ pub fn sync_system_bars(is_dark: bool) {
 }
 
 pub fn toggle_vpn(enable: bool, dns_server: &str) {
-    with_env(|env, act| {
+    with_env("toggleVpnService", |env, act| {
         let jdns = env.new_string(dns_server).ok()?;
         let _ = env.call_method(
             act,
@@ -187,21 +239,21 @@ pub fn toggle_vpn(enable: bool, dns_server: &str) {
 }
 
 pub fn open_qr_scanner() {
-    with_env(|env, act| {
+    with_env("openQrScanner", |env, act| {
         let _ = env.call_method(act, "openQrScanner", "()V", &[]);
         Some(())
     });
 }
 
 pub fn prompt_biometric() {
-    with_env(|env, act| {
+    with_env("promptBiometricUnlock", |env, act| {
         let _ = env.call_method(act, "promptBiometricUnlock", "()V", &[]);
         Some(())
     });
 }
 
 pub fn open_media_viewer(path: &str, title: &str) {
-    with_env(|env, act| {
+    with_env("openMediaViewer", |env, act| {
         let jpath = env.new_string(path).ok()?;
         let jtitle = env.new_string(title).ok()?;
         let _ = env.call_method(
@@ -215,7 +267,7 @@ pub fn open_media_viewer(path: &str, title: &str) {
 }
 
 pub fn toggle_background_audio(enable: bool, title: &str) {
-    with_env(|env, act| {
+    with_env("toggleBackgroundAudio", |env, act| {
         let jtitle = env.new_string(title).ok()?;
         let _ = env.call_method(
             act,
@@ -227,18 +279,38 @@ pub fn toggle_background_audio(enable: bool, title: &str) {
     });
 }
 
-fn with_env<T, F>(f: F) -> Option<T>
+fn with_env<T, F>(ctx: &str, f: F) -> Option<T>
 where
-    F: FnOnce(&mut JNIEnv, &jni::objects::JObject) -> Option<T>,
+    F: FnOnce(&mut JNIEnv, &JObject) -> Option<T>,
 {
     let handle = ANDROID_HANDLE.get()?;
     let mut env = handle.vm.attach_current_thread().ok()?;
-    f(&mut env, handle.activity.as_obj())
+    let out = f(&mut env, handle.activity.as_obj());
+    clear_jni_exception(&mut env, ctx);
+    out
+}
+
+fn safe_jstring(env: &mut JNIEnv, s: &JString) -> String {
+    if s.is_null() {
+        return String::new();
+    }
+    let val = env.get_string(s).map(|j| j.into()).unwrap_or_default();
+    clear_jni_exception(env, "safe_jstring");
+    val
 }
 
 // ============================================================================
 // JNI Entry Points invoked FROM Android Java -> INTO Pure Rust Core
 // ============================================================================
+
+#[no_mangle]
+pub extern "system" fn Java_com_novabrowser_rust_NovaActivity_nativeOnActivityReady(
+    _env: JNIEnv,
+    _class: JClass,
+) {
+    ACTIVITY_READY.store(true, Ordering::Relaxed);
+    log::info!("NovaActivity reported ready");
+}
 
 #[no_mangle]
 pub extern "system" fn Java_com_novabrowser_rust_NovaActivity_nativeShouldBlock(
@@ -247,14 +319,11 @@ pub extern "system" fn Java_com_novabrowser_rust_NovaActivity_nativeShouldBlock(
     request_url: JString,
     page_url: JString,
 ) -> jstring {
-    let req: String = env
-        .get_string(&request_url)
-        .map(|s| s.into())
-        .unwrap_or_default();
-    let page: String = env
-        .get_string(&page_url)
-        .map(|s| s.into())
-        .unwrap_or_default();
+    let req = safe_jstring(&mut env, &request_url);
+    let page = safe_jstring(&mut env, &page_url);
+    if req.is_empty() {
+        return std::ptr::null_mut();
+    }
     let engine = global_adblock();
     match engine.check_should_block(&req, &page) {
         Some(reason) => env
@@ -271,6 +340,9 @@ pub extern "system" fn Java_com_novabrowser_rust_NovaVpnService_nativeExtractDns
     _class: JClass,
     ipv4_packet: JByteArray,
 ) -> jstring {
+    if ipv4_packet.is_null() {
+        return std::ptr::null_mut();
+    }
     let Ok(bytes) = env.convert_byte_array(ipv4_packet) else {
         return std::ptr::null_mut();
     };
@@ -291,6 +363,9 @@ pub extern "system" fn Java_com_novabrowser_rust_NovaVpnService_nativeFilterTunD
     _class: JClass,
     ipv4_packet: JByteArray,
 ) -> jbyteArray {
+    if ipv4_packet.is_null() {
+        return std::ptr::null_mut();
+    }
     let Ok(bytes) = env.convert_byte_array(ipv4_packet) else {
         return std::ptr::null_mut();
     };
@@ -322,10 +397,7 @@ pub extern "system" fn Java_com_novabrowser_rust_NovaVpnService_nativeOnVpnStats
     last_blocked: JString,
 ) {
     let is_active = active != 0;
-    let last: String = env
-        .get_string(&last_blocked)
-        .map(|s| s.into())
-        .unwrap_or_default();
+    let last = safe_jstring(&mut env, &last_blocked);
     let _ = slint::invoke_from_event_loop(move || {
         ACTIVE_CONTROLLER.with(|cell| {
             if let Some(ctrl_rc) = cell.borrow().as_ref() {
@@ -348,7 +420,7 @@ pub extern "system" fn Java_com_novabrowser_rust_NovaQrActivity_nativeDecodeQr(
     width: jint,
     height: jint,
 ) -> jstring {
-    if width <= 0 || height <= 0 {
+    if luma.is_null() || width <= 0 || height <= 0 {
         return std::ptr::null_mut();
     }
     let Ok(bytes) = env.convert_byte_array(luma) else {
@@ -370,11 +442,12 @@ pub extern "system" fn Java_com_novabrowser_rust_NovaMediaViewerActivity_nativeD
     header: JByteArray,
     filename: JString,
 ) -> jstring {
-    let bytes = env.convert_byte_array(header).unwrap_or_default();
-    let name: String = env
-        .get_string(&filename)
-        .map(|s| s.into())
-        .unwrap_or_default();
+    let bytes = if header.is_null() {
+        Vec::new()
+    } else {
+        env.convert_byte_array(header).unwrap_or_default()
+    };
+    let name = safe_jstring(&mut env, &filename);
     let label = magic::detect_media_kind(&bytes, &name).label();
     env.new_string(label)
         .map(|s| s.into_raw())
@@ -387,7 +460,7 @@ pub extern "system" fn Java_com_novabrowser_rust_NovaActivity_nativeOnQrScanned(
     _class: JClass,
     text: JString,
 ) {
-    let decoded: String = env.get_string(&text).map(|s| s.into()).unwrap_or_default();
+    let decoded = safe_jstring(&mut env, &text);
     if decoded.is_empty() {
         return;
     }
@@ -440,8 +513,8 @@ pub extern "system" fn Java_com_novabrowser_rust_NovaActivity_nativeOnPageEvent(
     can_go_forward: jboolean,
     has_ssl_error: jboolean,
 ) {
-    let url_s: String = env.get_string(&url).map(|s| s.into()).unwrap_or_default();
-    let title_s: String = env.get_string(&title).map(|s| s.into()).unwrap_or_default();
+    let url_s = safe_jstring(&mut env, &url);
+    let title_s = safe_jstring(&mut env, &title);
     let is_loading = progress < 100;
     let back = can_go_back != 0;
     let fwd = can_go_forward != 0;
@@ -493,8 +566,8 @@ pub extern "system" fn Java_com_novabrowser_rust_NovaActivity_nativeOnInsetsAndT
                 b.system_is_dark = dark;
                 if let Some(ui) = b.ui.upgrade() {
                     let theme = ui.global::<crate::NovaTheme>();
-                    theme.set_safe_top(top_dp as f32);
-                    theme.set_safe_bottom(bottom_dp as f32);
+                    theme.set_safe_top((top_dp.max(0)) as f32);
+                    theme.set_safe_bottom((bottom_dp.max(0)) as f32);
                     b.sync_theme(&ui);
                 }
             }
@@ -511,19 +584,16 @@ pub extern "system" fn Java_com_novabrowser_rust_NovaActivity_nativeOnDownloadQu
     local_path: JString,
     size_label: JString,
 ) {
-    let name: String = env
-        .get_string(&filename)
-        .map(|s| s.into())
-        .unwrap_or_else(|_| "download".into());
-    let u: String = env.get_string(&url).map(|s| s.into()).unwrap_or_default();
-    let path: String = env
-        .get_string(&local_path)
-        .map(|s| s.into())
-        .unwrap_or_default();
-    let sz: String = env
-        .get_string(&size_label)
-        .map(|s| s.into())
-        .unwrap_or_else(|_| "Saved".into());
+    let name = {
+        let s = safe_jstring(&mut env, &filename);
+        if s.is_empty() { "download".into() } else { s }
+    };
+    let u = safe_jstring(&mut env, &url);
+    let path = safe_jstring(&mut env, &local_path);
+    let sz = {
+        let s = safe_jstring(&mut env, &size_label);
+        if s.is_empty() { "Saved".into() } else { s }
+    };
     let kind = magic::detect_media_kind(&[], &name).label().to_string();
 
     let _ = slint::invoke_from_event_loop(move || {
@@ -558,12 +628,12 @@ pub extern "system" fn Java_com_novabrowser_rust_NovaActivity_nativeHandleBack(
     _env: JNIEnv,
     _class: JClass,
 ) -> jboolean {
-    let handled = BACK_SHOULD_HANDLE.load(std::sync::atomic::Ordering::Relaxed);
+    let handled = BACK_SHOULD_HANDLE.load(Ordering::Relaxed);
     if handled {
         let _ = slint::invoke_from_event_loop(|| {
             ACTIVE_CONTROLLER.with(|cell| {
                 if let Some(ctrl_rc) = cell.borrow().as_ref() {
-                    let b = ctrl_rc.borrow();
+                    let mut b = ctrl_rc.borrow_mut();
                     if let Some(ui) = b.ui.upgrade() {
                         if ui.get_menu_open() {
                             ui.set_menu_open(false);

@@ -99,6 +99,9 @@ export component MainWindow inherits Window {
     in property <string> vpn-last-blocked: "";
     in-out property <string> vpn-dns: "1.1.1.1";
     in-out property <bool> bg-audio-on: false;
+    in-out property <bool> splash-active: true;
+    in-out property <int> splash-step: 0;
+    in-out property <float> splash-opacity: 1.0;
 
     // Models
     in property <[TabModel]> tabs;
@@ -598,5 +601,133 @@ export component MainWindow inherits Window {
         backspace-pressed() => { root.vault-backspace(); }
         cancel-pressed() => { root.vault-cancel(); }
         biometric-pressed() => { root.biometric-unlock(); }
+    }
+
+    // Cinematic VFX Breakdown Launch Splash (Wireframe -> Clay -> Shield -> Portal Reveal)
+    if root.splash-active: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #0A0D12;
+        opacity: root.splash-opacity;
+        animate opacity { duration: 360ms; easing: ease-out-quad; }
+
+        // Icy-cyan wireframe perspective grid
+        for gx in [0, 1, 2, 3, 4, 5, 6, 7, 8]: Rectangle {
+            x: parent.width * (gx / 8.0);
+            y: 0px;
+            width: 1px;
+            height: parent.height * 0.56;
+            background: #64B5E524;
+        }
+        for gy in [0.12, 0.22, 0.32, 0.42, 0.50, 0.56]: Rectangle {
+            x: 0px;
+            y: parent.height * gy;
+            width: parent.width;
+            height: gy == 0.56 ? 2px : 1px;
+            background: gy == 0.56 ? #E86A24CC : #64B5E524;
+        }
+
+        // Expanding glowing portal halo
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height * 0.56 - self.height / 2;
+            width: 140px + root.splash-step * 60px;
+            height: 140px + root.splash-step * 60px;
+            border-radius: self.width / 2;
+            background: @radial-gradient(circle, #FFF3E044 0%, #E86A2455 38%, transparent 72%);
+            animate width, height { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        }
+
+        // Glowing portal rim ring
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height * 0.56 - self.height / 2;
+            width: 112px + root.splash-step * 14px;
+            height: 112px + root.splash-step * 14px;
+            border-radius: self.width / 2;
+            border-width: 2.5px;
+            border-color: #FFF3E0;
+            background: transparent;
+            animate width, height { duration: 280ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        }
+
+        // Sweeping luminous orange wipe scanline
+        Rectangle {
+            x: -4px;
+            y: parent.height * (0.15 + root.splash-step * 0.14);
+            width: parent.width + 8px;
+            height: 2px;
+            background: @linear-gradient(90deg, transparent 0%, #E86A24 30%, #FFF3E0 50%, #E86A24 70%, transparent 100%);
+            animate y { duration: 260ms; easing: ease-out-quad; }
+        }
+
+        // Nova Emblem
+        Rectangle {
+            x: (parent.width - 78px) / 2;
+            y: parent.height * 0.56 - 39px;
+            width: 78px;
+            height: 78px;
+            border-radius: 22px;
+            background: #12161E;
+            border-width: 1.5px;
+            border-color: #E86A24;
+            clip: true;
+            Image {
+                x: 3px;
+                y: 3px;
+                width: 72px;
+                height: 72px;
+                source: @image-url("assets/img_nova_icon_fg.png");
+                image-fit: contain;
+            }
+        }
+
+        // Bottom-left Technical Breakdown HUD
+        VerticalLayout {
+            x: 24px;
+            y: parent.height - 130px;
+            width: parent.width - 48px;
+            spacing: 6px;
+
+            Text {
+                text: "0" + (root.splash-step + 1);
+                color: #94A3B8;
+                font-family: NovaTheme.font-mono;
+                font-size: 12px;
+                font-weight: 700;
+                letter-spacing: 2px;
+            }
+            Text {
+                text: root.splash-step == 0 ? "WIREFRAME"
+                    : (root.splash-step == 1 ? "RUST ENGINE"
+                    : (root.splash-step == 2 ? "SHIELD 222K"
+                    : "FINAL RENDER"));
+                color: #FFFFFF;
+                font-family: NovaTheme.font-display;
+                font-size: 26px;
+                font-weight: 700;
+                letter-spacing: 2.5px;
+            }
+            Text {
+                text: root.splash-step == 0 ? "initializing gpu viewport & shaders"
+                    : (root.splash-step == 1 ? "zero-gc core • slint 1.19 native"
+                    : (root.splash-step == 2 ? "loading adblock & netshield dns"
+                    : "nova browser v2.0 ready"));
+                color: #8C95A6;
+                font-family: NovaTheme.font-mono;
+                font-size: 11px;
+            }
+            HorizontalLayout {
+                spacing: 5px;
+                height: 4px;
+                for seg in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]: Rectangle {
+                    horizontal-stretch: 1;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: seg <= root.splash-step * 3 ? #E86A24 : #33415566;
+                    animate background { duration: 180ms; }
+                }
+            }
+        }
     }
 }

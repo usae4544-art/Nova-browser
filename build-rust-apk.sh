@@ -25,7 +25,7 @@ echo "==> Using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
 echo "==> Using ANDROID_JAR=$ANDROID_JAR"
 
 echo "==> 1/3 Building pure Rust libnova_app.so (arm64-v8a, release)..."
-cargo ndk -t arm64-v8a --platform 24 -o "$ROOT_DIR/android-rust/app/src/main/jniLibs" \
+cargo ndk -t arm64-v8a --platform 26 -o "$ROOT_DIR/android-rust/app/src/main/jniLibs" \
     build --release -p nova-app --lib
 
 echo "==> 2/3 Packaging Android APK via Gradle..."

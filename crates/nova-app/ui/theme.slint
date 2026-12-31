@@ -7,22 +7,27 @@ export global NovaTheme {
     in-out property <length> safe-top: 28px;
     in-out property <length> safe-bottom: 16px;
 
-    // Core Backgrounds
-    out property <color> bg: is-incognito ? #0C0A10 : (is-dark ? #0E1014 : #F3F4F6);
-    out property <color> surface: is-incognito ? #17131E : (is-dark ? #161920 : #FFFFFF);
-    out property <color> elevated: is-incognito ? #221C2C : (is-dark ? #1F242E : #ECEFF3);
-    out property <color> glass-bg: is-incognito ? #17131EEB : (is-dark ? #161920E6 : #FFFFFFEC);
-    out property <color> glass-strong: is-incognito ? #1E1928F5 : (is-dark ? #1C2029F2 : #FFFFFFF6);
+    // Core Backgrounds (Reel: Deep Charcoal Void + Slate Glass + Luminous Portal)
+    out property <color> bg: is-incognito ? #0C0A10 : (is-dark ? #0A0D12 : #F3F4F6);
+    out property <color> surface: is-incognito ? #17131E : (is-dark ? #12161E : #FFFFFF);
+    out property <color> elevated: is-incognito ? #221C2C : (is-dark ? #1A202B : #ECEFF3);
+    out property <color> glass-bg: is-incognito ? #17131EEB : (is-dark ? #12161EE6 : #FFFFFFEC);
+    out property <color> glass-strong: is-incognito ? #1E1928F5 : (is-dark ? #151A24F4 : #FFFFFFF6);
 
-    // Specular Borders
-    out property <color> border: is-incognito ? #332945 : (is-dark ? #2B3240 : #DCE2EC);
-    out property <color> border-soft: is-incognito ? #2B223B : (is-dark ? #232833 : #E5E9F0);
-    out property <color> specular-top: is-incognito ? #C4B5FD2E : (is-dark ? #FFFFFF1F : #FFFFFFD9);
+    // Specular & Wireframe Tokens
+    out property <color> border: is-incognito ? #332945 : (is-dark ? #263142 : #DCE2EC);
+    out property <color> border-soft: is-incognito ? #2B223B : (is-dark ? #1D2634 : #E5E9F0);
+    out property <color> specular-top: is-incognito ? #C4B5FD33 : (is-dark ? #FDBA7440 : #FFFFFFD9);
+    out property <color> wire-cyan: is-dark ? #64B5E530 : #2563EB20;
+    out property <color> wire-cyan-strong: is-dark ? #7DD3FC55 : #2563EB40;
+    out property <color> portal-orange: #E86A24;
+    out property <color> portal-glow: #E86A2466;
+    out property <color> portal-rim: #FFF3E0;
 
     // Accents
-    out property <color> accent: is-incognito ? #A78BFA : (is-dark ? #38BDF8 : #2563EB);
-    out property <color> accent-end: is-incognito ? #7C3AED : (is-dark ? #6366F1 : #4F46E5);
-    out property <color> accent-soft: is-incognito ? #A78BFA2B : (is-dark ? #38BDF821 : #2563EB18);
+    out property <color> accent: is-incognito ? #A78BFA : (is-dark ? #E86A24 : #2563EB);
+    out property <color> accent-end: is-incognito ? #7C3AED : (is-dark ? #FB923C : #4F46E5);
+    out property <color> accent-soft: is-incognito ? #A78BFA2B : (is-dark ? #E86A2424 : #2563EB18);
     out property <color> accent-on: is-incognito ? #1C1033 : #FFFFFF;
 
     // Typography

@@ -43,7 +43,11 @@ import java.util.Collections;
 public class NovaActivity extends NativeActivity {
 
     static {
-        System.loadLibrary("nova_app");
+        try {
+            System.loadLibrary("nova_app");
+        } catch (Throwable t) {
+            android.util.Log.e("NovaRust", "Failed to load libnova_app.so", t);
+        }
     }
 
     private WebView normalWebView;
@@ -59,6 +63,7 @@ public class NovaActivity extends NativeActivity {
     private volatile String pendingVpnDns = "1.1.1.1";
 
     // Pure Rust JNI entry points
+    private static native void nativeOnActivityReady();
     private static native String nativeShouldBlock(String requestUrl, String pageUrl);
     private static native void nativeOnPageEvent(
             String url,
@@ -78,41 +83,99 @@ public class NovaActivity extends NativeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        Window window = getWindow();
-        window.setStatusBarColor(Color.TRANSPARENT);
-        window.setNavigationBarColor(Color.TRANSPARENT);
+        try {
+            Window window = getWindow();
+            if (window != null) {
+                try {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                        window.setStatusBarColor(Color.TRANSPARENT);
+                        window.setNavigationBarColor(Color.TRANSPARENT);
+                    }
+                } catch (Throwable ignored) {
+                }
 
-        webContainer = new FrameLayout(this);
-        webContainer.setVisibility(View.GONE);
-        webContainer.setBackgroundColor(Color.parseColor("#0E1014"));
+                webContainer = new FrameLayout(this);
+                webContainer.setVisibility(View.GONE);
+                webContainer.setBackgroundColor(Color.parseColor("#0E1014"));
 
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Gravity.TOP | Gravity.START
-        );
-        window.addContentView(webContainer, params);
+                FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        Gravity.TOP | Gravity.START
+                );
+                window.addContentView(webContainer, params);
 
-        View decor = window.getDecorView();
-        decor.setOnApplyWindowInsetsListener((v, insets) -> {
-            float density = getResources().getDisplayMetrics().density;
+                // Delay inset & theme sync until decor is attached — NEVER overwrite Slint's own OnApplyWindowInsetsListener!
+                View decor = window.getDecorView();
+                if (decor != null) {
+                    decor.post(this::pushSafeInsetsAndTheme);
+                }
+            }
+            nativeOnActivityReady();
+            showPreviousCrashIfAny();
+        } catch (Throwable t) {
+            android.util.Log.e("NovaRust", "NovaActivity.onCreate error", t);
+        }
+    }
+
+    private void pushSafeInsetsAndTheme() {
+        try {
+            Window window = getWindow();
+            if (window == null) return;
+            View decor = window.getDecorView();
+            if (decor == null) return;
+            float density = Math.max(1f, getResources().getDisplayMetrics().density);
             int topPx = 0;
             int bottomPx = 0;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
-                topPx = sys.top;
-                bottomPx = sys.bottom;
+                WindowInsets wi = decor.getRootWindowInsets();
+                if (wi != null) {
+                    android.graphics.Insets sys = wi.getInsets(
+                            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    topPx = sys.top;
+                    bottomPx = sys.bottom;
+                }
             } else {
-                topPx = insets.getSystemWindowInsetTop();
-                bottomPx = insets.getSystemWindowInsetBottom();
+                WindowInsets wi = decor.getRootWindowInsets();
+                if (wi != null) {
+                    topPx = wi.getStableInsetTop();
+                    bottomPx = wi.getStableInsetBottom();
+                }
             }
-            int topDp = Math.round(topPx / Math.max(1f, density));
-            int bottomDp = Math.round(bottomPx / Math.max(1f, density));
+            int topDp = Math.round(topPx / density);
+            int bottomDp = Math.round(bottomPx / density);
             boolean isDark = (getResources().getConfiguration().uiMode
                     & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
             nativeOnInsetsAndTheme(topDp, bottomDp, isDark);
-            return v.onApplyWindowInsets(insets);
-        });
+        } catch (Throwable t) {
+            android.util.Log.e("NovaRust", "pushSafeInsetsAndTheme error", t);
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        pushSafeInsetsAndTheme();
+    }
+
+    private void showPreviousCrashIfAny() {
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "nova_last_crash.txt");
+            if (!f.exists() || f.length() == 0) return;
+            byte[] buf = new byte[(int) Math.min(f.length(), 8192)];
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
+                int n = fis.read(buf);
+                String msg = new String(buf, 0, Math.max(0, n), java.nio.charset.StandardCharsets.UTF_8);
+                f.delete();
+                runOnUiThread(() -> new android.app.AlertDialog.Builder(this)
+                        .setTitle("Nova Rust Previous Crash Log")
+                        .setMessage(msg)
+                        .setPositiveButton("Copy", (d, w) -> copyText(msg))
+                        .setNegativeButton("Close", null)
+                        .show());
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private WebView ensureWebView(boolean isPrivate) {
@@ -273,24 +336,29 @@ public class NovaActivity extends NativeActivity {
 
     public void setWebViewVisible(boolean visible, boolean isPrivate, float topDp, float bottomDp) {
         runOnUiThread(() -> {
-            currentIsPrivate = isPrivate;
-            if (!visible) {
-                webContainer.setVisibility(View.GONE);
-                return;
+            try {
+                if (webContainer == null) return;
+                currentIsPrivate = isPrivate;
+                if (!visible) {
+                    webContainer.setVisibility(View.GONE);
+                    return;
+                }
+                float density = Math.max(1f, getResources().getDisplayMetrics().density);
+                int topPx = Math.round(topDp * density);
+                int bottomPx = Math.round(bottomDp * density);
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) webContainer.getLayoutParams();
+                if (lp != null && (lp.topMargin != topPx || lp.bottomMargin != bottomPx)) {
+                    lp.topMargin = topPx;
+                    lp.bottomMargin = bottomPx;
+                    webContainer.setLayoutParams(lp);
+                }
+                ensureWebView(isPrivate);
+                if (normalWebView != null) normalWebView.setVisibility(isPrivate ? View.GONE : View.VISIBLE);
+                if (privateWebView != null) privateWebView.setVisibility(isPrivate ? View.VISIBLE : View.GONE);
+                webContainer.setVisibility(View.VISIBLE);
+            } catch (Throwable t) {
+                android.util.Log.e("NovaRust", "setWebViewVisible error", t);
             }
-            float density = getResources().getDisplayMetrics().density;
-            int topPx = Math.round(topDp * density);
-            int bottomPx = Math.round(bottomDp * density);
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) webContainer.getLayoutParams();
-            if (lp.topMargin != topPx || lp.bottomMargin != bottomPx) {
-                lp.topMargin = topPx;
-                lp.bottomMargin = bottomPx;
-                webContainer.setLayoutParams(lp);
-            }
-            ensureWebView(isPrivate);
-            if (normalWebView != null) normalWebView.setVisibility(isPrivate ? View.GONE : View.VISIBLE);
-            if (privateWebView != null) privateWebView.setVisibility(isPrivate ? View.VISIBLE : View.GONE);
-            webContainer.setVisibility(View.VISIBLE);
         });
     }
 
@@ -368,26 +436,32 @@ public class NovaActivity extends NativeActivity {
 
     public void syncSystemBars(boolean isDark) {
         runOnUiThread(() -> {
-            Window window = getWindow();
-            View decor = window.getDecorView();
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                WindowInsetsController ctrl = window.getInsetsController();
-                if (ctrl != null) {
-                    int lightFlag = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    ctrl.setSystemBarsAppearance(isDark ? 0 : lightFlag, lightFlag);
-                }
-            } else {
-                int flags = decor.getSystemUiVisibility();
-                if (isDark) {
-                    flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            try {
+                Window window = getWindow();
+                if (window == null) return;
+                View decor = window.getDecorView();
+                if (decor == null) return;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowInsetsController ctrl = window.getInsetsController();
+                    if (ctrl != null) {
+                        int lightFlag = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                        ctrl.setSystemBarsAppearance(isDark ? 0 : lightFlag, lightFlag);
+                    }
                 } else {
-                    flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    int flags = decor.getSystemUiVisibility();
+                    if (isDark) {
+                        flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    } else {
+                        flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    }
+                    decor.setSystemUiVisibility(flags);
                 }
-                decor.setSystemUiVisibility(flags);
-            }
-            if (webContainer != null) {
-                webContainer.setBackgroundColor(Color.parseColor(isDark ? "#0E1014" : "#F3F4F6"));
+                if (webContainer != null) {
+                    webContainer.setBackgroundColor(Color.parseColor(isDark ? "#0E1014" : "#F3F4F6"));
+                }
+            } catch (Throwable t) {
+                android.util.Log.e("NovaRust", "syncSystemBars error", t);
             }
         });
     }
@@ -508,7 +582,13 @@ public class NovaActivity extends NativeActivity {
 
     @Override
     public void onBackPressed() {
-        if (!nativeHandleBack()) {
+        boolean handled = false;
+        try {
+            handled = nativeHandleBack();
+        } catch (Throwable t) {
+            android.util.Log.e("NovaRust", "nativeHandleBack error", t);
+        }
+        if (!handled) {
             super.onBackPressed();
         }
     }

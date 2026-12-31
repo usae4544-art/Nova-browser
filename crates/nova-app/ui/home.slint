@@ -32,67 +32,155 @@ export component HomePage inherits Flickable {
         spacing: 20px;
         alignment: start;
 
-        // Animated Nova Orb & Wordmark Hero
-        VerticalLayout {
-            spacing: 10px;
-            alignment: center;
+        // Cinematic Solar Portal + Icy Wireframe Horizon Hero (inspired by Blender VFX Breakdown)
+        Rectangle {
+            height: 224px;
+            width: parent.width;
+            border-radius: 26px;
+            clip: true;
+            background: NovaTheme.is-dark ? #0A0D12 : NovaTheme.surface;
+            border-width: 1px;
+            border-color: NovaTheme.border;
 
-            Rectangle {
-                height: 82px;
+            // Upper sky icy-cyan wireframe vertical grid
+            for gx in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]: Rectangle {
+                x: parent.width * (gx / 10.0);
+                y: 0px;
+                width: 1px;
+                height: 126px;
+                background: NovaTheme.wire-cyan;
+            }
+            // Horizontal wireframe bands
+            for gy in [22px, 48px, 74px, 100px, 126px]: Rectangle {
+                x: 0px;
+                y: gy;
                 width: parent.width;
+                height: 1px;
+                background: gy == 126px ? NovaTheme.wire-cyan-strong : NovaTheme.wire-cyan;
+            }
 
-                // Breathing halo glow
-                Rectangle {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    width: 78px + root.pulse-phase * 14px;
-                    height: 78px + root.pulse-phase * 14px;
-                    border-radius: self.width / 2;
-                    background: @radial-gradient(circle, NovaTheme.accent-soft 0%, transparent 72%);
+            // Reflective clay/ice lower horizon surface
+            Rectangle {
+                x: 0px;
+                y: 126px;
+                width: parent.width;
+                height: 98px;
+                background: NovaTheme.is-incognito
+                    ? @linear-gradient(180deg, #1E1729 0%, #120E19 100%)
+                    : (NovaTheme.is-dark
+                        ? @linear-gradient(180deg, #1C222B 0%, #0E1218 100%)
+                        : @linear-gradient(180deg, #E2E8F0 0%, #F8FAFC 100%));
+            }
+            // Glowing orange horizon seam line
+            Rectangle {
+                x: 0px;
+                y: 125px;
+                width: parent.width;
+                height: 2px;
+                background: @linear-gradient(90deg, transparent 0%, NovaTheme.accent 50%, transparent 100%);
+                opacity: 0.72 + root.pulse-phase * 0.25;
+            }
+
+            // Luminous Solar Portal Archway Glow (radiating behind Nova emblem)
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: 126px - self.height / 2;
+                width: 168px + root.pulse-phase * 20px;
+                height: 168px + root.pulse-phase * 20px;
+                border-radius: self.width / 2;
+                background: @radial-gradient(circle, NovaTheme.portal-glow 0%, #E86A2418 46%, transparent 72%);
+            }
+
+            // Crisp luminous portal rim ring
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: 126px - self.height / 2;
+                width: 108px + root.pulse-phase * 6px;
+                height: 108px + root.pulse-phase * 6px;
+                border-radius: self.width / 2;
+                border-width: 2px;
+                border-color: root.is-private ? #C4B5FD : NovaTheme.portal-rim;
+                background: @radial-gradient(circle, #FFF3E044 0%, #E86A2433 55%, transparent 100%);
+            }
+
+            // Floating Nova Emblem inside the Portal
+            Rectangle {
+                x: (parent.width - 62px) / 2;
+                y: 126px - 31px;
+                width: 62px;
+                height: 62px;
+                border-radius: 18px;
+                background: NovaTheme.surface;
+                border-width: 1.5px;
+                border-color: NovaTheme.accent;
+                clip: true;
+
+                Image {
+                    width: 58px;
+                    height: 58px;
+                    x: 2px;
+                    y: 2px;
+                    source: @image-url("assets/img_nova_icon_fg.png");
+                    image-fit: contain;
                 }
+            }
 
-                // Glass Icon Frame
-                Rectangle {
-                    x: (parent.width - 66px) / 2;
-                    y: (parent.height - 66px) / 2;
-                    width: 66px;
-                    height: 66px;
-                    border-radius: 20px;
-                    background: NovaTheme.surface;
-                    border-width: 1px;
-                    border-color: NovaTheme.border;
-                    clip: true;
+            // Technical Breakdown HUD (bottom-left corner like the Reel!)
+            VerticalLayout {
+                x: 16px;
+                y: parent.height - self.preferred-height - 14px;
+                width: parent.width - 32px;
+                spacing: 4px;
 
-                    Image {
-                        width: 62px;
-                        height: 62px;
-                        x: 2px;
-                        y: 2px;
-                        source: @image-url("assets/img_nova_icon_fg.png");
-                        image-fit: contain;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text {
+                        text: root.is-private ? "02" : "01";
+                        color: NovaTheme.text-muted;
+                        font-family: NovaTheme.font-mono;
+                        font-size: 10.5px;
+                        font-weight: 700;
+                        letter-spacing: 1.5px;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.is-private ? "NOVA VAULT" : "NOVA ENGINE";
+                        color: NovaTheme.text-primary;
+                        font-family: NovaTheme.font-display;
+                        font-size: 17px;
+                        font-weight: 700;
+                        letter-spacing: 2px;
+                        vertical-alignment: center;
                     }
                 }
-            }
 
-            Text {
-                text: root.is-private ? "NOVA VAULT" : "NOVA";
-                color: NovaTheme.text-primary;
-                font-family: NovaTheme.font-display;
-                font-size: 28px;
-                font-weight: 700;
-                letter-spacing: 3px;
-                horizontal-alignment: center;
-            }
+                Text {
+                    text: root.is-private
+                        ? "zero history • ephemeral cache • pin lock"
+                        : "rust core • gpu ui • " + (root.bundled-rules > 0 ? Math.round(root.bundled-rules / 1000) + "k+ shield rules" : "shield active");
+                    color: NovaTheme.text-secondary;
+                    font-family: NovaTheme.font-mono;
+                    font-size: 10px;
+                    overflow: elide;
+                }
 
-            Text {
-                text: root.is-private
-                    ? "Incognito session • Zero history • Ephemeral cache"
-                    : "Pure Rust Engine • Smooth GPU UI • " + (root.bundled-rules > 0 ? Math.round(root.bundled-rules / 1000) + "K+ Shield Rules" : "Shield Ready");
-                color: root.is-private ? NovaTheme.accent : NovaTheme.text-secondary;
-                font-family: NovaTheme.font-sans;
-                font-size: 12px;
-                font-weight: 500;
-                horizontal-alignment: center;
+                // 10-Segment Breakdown Progress Indicator (#E86A24 active glow)
+                HorizontalLayout {
+                    spacing: 4px;
+                    height: 4px;
+                    for seg in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]: Rectangle {
+                        horizontal-stretch: 1;
+                        height: 3px;
+                        border-radius: 1.5px;
+                        background: seg <= (root.is-private ? 6 : (root.ad-block-on ? 9 : 4))
+                            ? (seg == (root.is-private ? 6 : (root.ad-block-on ? 9 : 4))
+                                ? NovaTheme.accent
+                                : #E86A2488)
+                            : #33415555;
+                        animate background { duration: NovaTheme.anim-med; }
+                    }
+                }
             }
         }
 
