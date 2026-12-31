@@ -4,14 +4,20 @@ on:
   push:
     branches:
       - main
+    tags:
+      - 'rust-v*'
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'crates/**'
       - 'android-rust/**'
       - 'build-rust-apk.sh'
+      - 'RELEASE_NOTES_v*.md'
       - '.github/workflows/build-rust-apk.yml'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-rust-apk:
@@ -21,6 +27,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -59,3 +67,34 @@ jobs:
           name: nova-browser-rust-arm64
           path: android-rust/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
+
+      - name: Publish APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/rust-v') || github.event_name == 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK_SRC="android-rust/app/build/outputs/apk/debug/app-debug.apk"
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [[ "$TAG_NAME" != rust-v* ]]; then
+            TAG_NAME=$(git describe --tags --match 'rust-v*' --abbrev=0 2>/dev/null || echo "rust-v2.0.2")
+          fi
+          VER="${TAG_NAME#rust-}"
+          ASSET_NAME="nova-browser-${VER}-rust-arm64.apk"
+          cp "$APK_SRC" "$ASSET_NAME"
+          NOTES_FILE="RELEASE_NOTES_${VER}-rust.md"
+          if [ ! -f "$NOTES_FILE" ]; then
+            echo "## Nova Browser ${VER}-rust" > "$NOTES_FILE"
+          fi
+          SHA256=$(sha256sum "$ASSET_NAME" | awk '{print $1}')
+          echo "" >> "$NOTES_FILE"
+          echo "**CI APK SHA-256 (\`${ASSET_NAME}\`):**" >> "$NOTES_FILE"
+          echo "\`$SHA256\`" >> "$NOTES_FILE"
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "$ASSET_NAME" --clobber
+          else
+            gh release create "$TAG_NAME" "$ASSET_NAME" \
+              --title "Nova Browser ${VER}-rust (Zero-Blur iPhone Liquid Glass)" \
+              --notes-file "$NOTES_FILE" \
+              --latest
+          fi
