@@ -362,9 +362,16 @@ export component HomePage inherits Flickable {
                                 height: 46px;
                                 border-radius: 15px;
                                 background: s.bg-color;
-                                drop-shadow-blur: 10px;
-                                drop-shadow-offset-y: 3px;
-                                drop-shadow-color: #00000033;
+                                border-width: 1px;
+                                border-color: #FFFFFF44;
+                                clip: true;
+                                Rectangle {
+                                    x: 8px;
+                                    y: 1px;
+                                    width: max(0px, parent.width - 16px);
+                                    height: 1px;
+                                    background: @linear-gradient(90deg, transparent 0%, #FFFFFFAA 50%, transparent 100%);
+                                }
                                 Text {
                                     text: s.badge;
                                     color: #FFFFFF;
@@ -412,9 +419,16 @@ export component HomePage inherits Flickable {
                                 height: 46px;
                                 border-radius: 15px;
                                 background: s.bg-color;
-                                drop-shadow-blur: 10px;
-                                drop-shadow-offset-y: 3px;
-                                drop-shadow-color: #00000033;
+                                border-width: 1px;
+                                border-color: #FFFFFF44;
+                                clip: true;
+                                Rectangle {
+                                    x: 8px;
+                                    y: 1px;
+                                    width: max(0px, parent.width - 16px);
+                                    height: 1px;
+                                    background: @linear-gradient(90deg, transparent 0%, #FFFFFFAA 50%, transparent 100%);
+                                }
                                 Text {
                                     text: s.badge;
                                     color: #FFFFFF;

@@ -449,9 +449,18 @@ export component MainWindow inherits Window {
             x: 14px;
             y: 10px;
             width: parent.width - 28px;
-            height: 56px;
-            corner-radius: 28px;
+            height: 58px;
+            corner-radius: 29px;
             strong: true;
+
+            // Continuous crisp liquid glass specular shimmer traveling along the dock (zero blur!)
+            if !NovaTheme.reduced-motion: Rectangle {
+                x: (parent.width + 140px) * root.pulse-phase - 100px;
+                y: 0px;
+                width: 90px;
+                height: parent.height;
+                background: @linear-gradient(100deg, transparent 0%, NovaTheme.sheen-color 50%, transparent 100%);
+            }
 
             HorizontalLayout {
                 padding-left: 8px;
@@ -472,57 +481,82 @@ export component MainWindow inherits Window {
                     clicked => { root.go-forward(); }
                 }
 
-                // Gliding Center Pill: Home <-> Tabs
+                // iPhone Elastic Gliding Liquid Droplet Pill: Home <-> Tabs
                 Rectangle {
                     horizontal-stretch: 1;
-                    height: 40px;
-                    border-radius: 20px;
+                    height: 42px;
+                    border-radius: 21px;
                     background: NovaTheme.elevated;
                     border-width: 1px;
                     border-color: NovaTheme.border-soft;
+                    clip: true;
 
                     property <length> half-w: (self.width - 6px) / 2;
+                    property <bool> dock-pressed: home-touch.pressed || tabs-touch.pressed;
 
                     Rectangle {
-                        x: 3px + (bottom-bar.tabs-active ? parent.half-w : 0px);
-                        y: 3px;
-                        width: max(0px, parent.half-w);
-                        height: 34px;
-                        border-radius: 17px;
-                        background: NovaTheme.accent-soft;
-                        border-width: 1px;
+                        property <length> stretch: parent.dock-pressed ? 10px : 0px;
+                        x: max(3px, 3px + (bottom-bar.tabs-active ? parent.half-w : 0px) - stretch / 2);
+                        y: parent.dock-pressed ? 2px : 3px;
+                        width: max(0px, min(parent.width - 6px, parent.half-w + stretch));
+                        height: parent.dock-pressed ? 38px : 36px;
+                        border-radius: self.height / 2;
+                        background: @linear-gradient(165deg, NovaTheme.accent-soft 0%, NovaTheme.surface 100%);
+                        border-width: 1.2px;
                         border-color: NovaTheme.accent;
+                        clip: true;
 
                         animate x {
+                            duration: NovaTheme.anim-liquid;
+                            easing: cubic-bezier(0.22, 1.28, 0.32, 1.0);
+                        }
+                        animate width, y, height {
                             duration: NovaTheme.anim-spring;
-                            easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+                            easing: cubic-bezier(0.24, 1.34, 0.34, 1.0);
+                        }
+
+                        // Sharp top specular meniscus line on liquid lens
+                        Rectangle {
+                            x: 10px;
+                            y: 1px;
+                            width: max(0px, parent.width - 20px);
+                            height: 1.2px;
+                            background: @linear-gradient(90deg, transparent 0%, NovaTheme.specular-top 50%, transparent 100%);
                         }
                     }
 
                     HorizontalLayout {
                         padding: 3px;
-                        TouchArea {
+                        home-touch := TouchArea {
                             clicked => { root.go-home(); }
                             Text {
                                 text: "Home";
                                 color: !bottom-bar.tabs-active ? NovaTheme.accent : NovaTheme.text-secondary;
                                 font-family: NovaTheme.font-sans;
-                                font-size: 12.5px;
+                                font-size: home-touch.pressed ? 12px : 12.5px;
                                 font-weight: 700;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
+                                animate font-size {
+                                    duration: NovaTheme.anim-spring;
+                                    easing: cubic-bezier(0.24, 1.32, 0.36, 1.0);
+                                }
                             }
                         }
-                        TouchArea {
+                        tabs-touch := TouchArea {
                             clicked => { root.open-route("tabs"); }
                             Text {
                                 text: "Tabs " + (root.normal-tab-count + root.private-tab-count);
                                 color: bottom-bar.tabs-active ? NovaTheme.accent : NovaTheme.text-secondary;
                                 font-family: NovaTheme.font-sans;
-                                font-size: 12.5px;
+                                font-size: tabs-touch.pressed ? 12px : 12.5px;
                                 font-weight: 700;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
+                                animate font-size {
+                                    duration: NovaTheme.anim-spring;
+                                    easing: cubic-bezier(0.24, 1.32, 0.36, 1.0);
+                                }
                             }
                         }
                     }
@@ -539,15 +573,20 @@ export component MainWindow inherits Window {
         }
     }
 
-    // Toast Pill
-    if root.toast-visible: GlassCard {
+    // Liquid Spring Toast Pill (Dynamic Island style, zero blur!)
+    GlassCard {
+        visible: root.toast-visible;
         x: (parent.width - min(280px, parent.width - 48px)) / 2;
-        y: NovaTheme.safe-top + 68px;
-        width: min(280px, parent.width - 48px);
+        y: root.toast-visible ? NovaTheme.safe-top + 66px : NovaTheme.safe-top - 48px;
+        width: root.toast-visible ? min(280px, parent.width - 48px) : 120px;
         height: 40px;
         corner-radius: 20px;
         strong: true;
         highlighted: true;
+        animate y, width {
+            duration: NovaTheme.anim-liquid;
+            easing: cubic-bezier(0.22, 1.28, 0.32, 1.0);
+        }
         Text {
             text: root.toast-text;
             color: NovaTheme.text-primary;

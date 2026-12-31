@@ -1,32 +1,44 @@
 import { NovaTheme } from "theme.slint";
 
+// Crisp zero-blur iPhone iOS 26 Liquid Glass surface with sharp top meniscus & bottom caustic rims
 export component GlassCard inherits Rectangle {
-    in property <length> corner-radius: 20px;
+    in property <length> corner-radius: 22px;
     in property <bool> strong: false;
     in property <bool> highlighted: false;
 
     border-radius: root.corner-radius;
-    background: strong ? NovaTheme.glass-strong : NovaTheme.glass-bg;
+    background: @linear-gradient(168deg,
+        strong ? NovaTheme.glass-top : NovaTheme.glass-bg 0%,
+        strong ? NovaTheme.glass-strong : NovaTheme.glass-bottom 100%);
     border-width: highlighted ? 1.5px : 1px;
     border-color: highlighted ? NovaTheme.accent : NovaTheme.border;
-    drop-shadow-blur: NovaTheme.is-dark ? 18px : 14px;
-    drop-shadow-offset-y: 6px;
-    drop-shadow-color: NovaTheme.is-dark ? #00000044 : #0F172A14;
+    clip: true;
 
-    animate background, border-color { duration: NovaTheme.anim-med; easing: ease-out-quad; }
+    animate background, border-color { duration: NovaTheme.anim-med; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
-    // Top specular meniscus highlight
+    // Sharp optical top specular meniscus line (no blur!)
     Rectangle {
-        x: root.corner-radius * 0.5;
+        x: root.corner-radius * 0.45;
         y: 1px;
-        width: max(0px, parent.width - root.corner-radius);
+        width: max(0px, parent.width - root.corner-radius * 0.9);
+        height: 1.2px;
+        border-radius: 1px;
+        background: @linear-gradient(90deg, transparent 0%, NovaTheme.specular-top 30%, NovaTheme.specular-top 70%, transparent 100%);
+    }
+
+    // Crisp subtle bottom caustic edge highlight
+    Rectangle {
+        x: root.corner-radius * 0.6;
+        y: parent.height - 2px;
+        width: max(0px, parent.width - root.corner-radius * 1.2);
         height: 1px;
-        background: NovaTheme.specular-top;
+        background: @linear-gradient(90deg, transparent 0%, NovaTheme.specular-bottom 50%, transparent 100%);
     }
 
     @children
 }
 
+// iPhone Fluid Jelly Press Icon Button (zero blur, elastic spring ring)
 export component NovaIconButton inherits Rectangle {
     in property <string> label: "";
     in property <color> text-color: NovaTheme.text-primary;
@@ -40,20 +52,50 @@ export component NovaIconButton inherits Rectangle {
     width: btn-size;
     height: btn-size;
     border-radius: btn-size / 2;
-    background: active ? NovaTheme.accent-soft : (touch.pressed ? NovaTheme.elevated : bg-color);
-    opacity: enabled ? (touch.pressed ? 0.82 : 1.0) : 0.36;
+    background: transparent;
+    opacity: enabled ? 1.0 : 0.34;
 
-    animate background, opacity { duration: NovaTheme.anim-fast; easing: ease-out-quad; }
+    // Elastic liquid droplet backing that compresses slightly on press and springs back
+    Rectangle {
+        property <length> inset: touch.pressed ? 3px : 0px;
+        x: inset;
+        y: inset;
+        width: max(0px, parent.width - inset * 2);
+        height: max(0px, parent.height - inset * 2);
+        border-radius: self.width / 2;
+        background: root.active ? NovaTheme.accent-soft : (touch.pressed ? NovaTheme.elevated : root.bg-color);
+        border-width: (root.active || touch.pressed) ? 1px : 0px;
+        border-color: root.active ? NovaTheme.accent : NovaTheme.specular-top;
+
+        animate x, y, width, height {
+            duration: NovaTheme.anim-spring;
+            easing: cubic-bezier(0.24, 1.32, 0.36, 1.0);
+        }
+        animate background, border-color { duration: NovaTheme.anim-fast; }
+
+        // Specular glint on top rim when active or pressed
+        if root.active || touch.pressed: Rectangle {
+            x: parent.width * 0.22;
+            y: 1.5px;
+            width: parent.width * 0.56;
+            height: 1px;
+            background: @linear-gradient(90deg, transparent 0%, NovaTheme.specular-top 50%, transparent 100%);
+        }
+    }
 
     Text {
         text: root.label;
         color: active ? NovaTheme.accent : root.text-color;
         font-family: NovaTheme.font-display;
-        font-size: root.font-size;
+        font-size: touch.pressed ? root.font-size * 0.90 : root.font-size;
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
         animate color { duration: NovaTheme.anim-fast; }
+        animate font-size {
+            duration: NovaTheme.anim-spring;
+            easing: cubic-bezier(0.24, 1.36, 0.36, 1.0);
+        }
     }
 
     touch := TouchArea {
@@ -62,6 +104,7 @@ export component NovaIconButton inherits Rectangle {
     }
 }
 
+// iPhone Fluid Liquid Pill Chip with crisp specular glint & elastic press
 export component QuickActionChip inherits Rectangle {
     in property <string> icon-text: "•";
     in property <string> label: "Action";
@@ -69,19 +112,54 @@ export component QuickActionChip inherits Rectangle {
     in property <color> tint: NovaTheme.accent;
     callback clicked();
 
-    height: 36px;
+    height: 38px;
     min-width: content-layout.preferred-width + 24px;
-    border-radius: 18px;
-    background: active ? NovaTheme.accent-soft : (touch.pressed ? NovaTheme.elevated : NovaTheme.surface);
-    border-width: 1px;
-    border-color: active ? tint : NovaTheme.border;
-    opacity: touch.pressed ? 0.85 : 1.0;
+    border-radius: 19px;
+    background: transparent;
 
-    animate background, border-color, opacity { duration: NovaTheme.anim-fast; easing: ease-out-quad; }
+    Rectangle {
+        property <length> pad: touch.pressed ? 2px : 0px;
+        x: pad;
+        y: pad;
+        width: max(0px, parent.width - pad * 2);
+        height: max(0px, parent.height - pad * 2);
+        border-radius: self.height / 2;
+        background: root.active
+            ? @linear-gradient(160deg, NovaTheme.accent-soft 0%, NovaTheme.surface 100%)
+            : (touch.pressed ? NovaTheme.elevated : @linear-gradient(170deg, NovaTheme.glass-top 0%, NovaTheme.glass-bottom 100%));
+        border-width: 1px;
+        border-color: root.active ? root.tint : (touch.pressed ? NovaTheme.specular-top : NovaTheme.border);
+        clip: true;
+
+        animate x, y, width, height {
+            duration: NovaTheme.anim-spring;
+            easing: cubic-bezier(0.24, 1.34, 0.36, 1.0);
+        }
+        animate border-color, background { duration: NovaTheme.anim-fast; }
+
+        // Sharp liquid specular glint line
+        Rectangle {
+            x: 12px;
+            y: 1px;
+            width: max(0px, parent.width - 24px);
+            height: 1px;
+            background: @linear-gradient(90deg, transparent 0%, NovaTheme.specular-top 50%, transparent 100%);
+        }
+
+        // Sliding crisp sheen sweep on press
+        Rectangle {
+            x: touch.pressed ? parent.width * 0.15 : -parent.width * 0.8;
+            y: 0px;
+            width: parent.width * 0.7;
+            height: parent.height;
+            background: @linear-gradient(100deg, transparent 0%, NovaTheme.sheen-color 50%, transparent 100%);
+            animate x { duration: 280ms; easing: cubic-bezier(0.2, 1.0, 0.32, 1.0); }
+        }
+    }
 
     content-layout := HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: 13px;
+        padding-right: 13px;
         spacing: 6px;
         alignment: center;
 
@@ -108,37 +186,55 @@ export component QuickActionChip inherits Rectangle {
     }
 }
 
+// Authentic iPhone Liquid Droplet Toggle Switch (stretches horizontally on press + elastic spring!)
 export component ToggleSwitch inherits Rectangle {
     in-out property <bool> checked: false;
     callback toggled(bool);
 
-    width: 48px;
-    height: 28px;
-    border-radius: 14px;
-    background: checked ? NovaTheme.accent : NovaTheme.elevated;
+    width: 52px;
+    height: 30px;
+    border-radius: 15px;
+    background: checked
+        ? @linear-gradient(135deg, NovaTheme.accent 0%, NovaTheme.accent-end 100%)
+        : NovaTheme.elevated;
     border-width: 1px;
     border-color: checked ? NovaTheme.accent : NovaTheme.border;
+    clip: true;
 
-    animate background, border-color { duration: NovaTheme.anim-med; easing: ease-out-quad; }
+    animate background, border-color { duration: NovaTheme.anim-med; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
+    // Crisp inner top meniscus rim
     Rectangle {
-        y: 3px;
-        x: root.checked ? parent.width - self.width - 3px : 3px;
-        width: 22px;
-        height: 22px;
-        border-radius: 11px;
-        background: #FFFFFF;
-        drop-shadow-blur: 6px;
-        drop-shadow-offset-y: 2px;
-        drop-shadow-color: #00000033;
+        x: 8px;
+        y: 1px;
+        width: max(0px, parent.width - 16px);
+        height: 1px;
+        background: @linear-gradient(90deg, transparent 0%, #FFFFFF4D 50%, transparent 100%);
+    }
 
+    // Stretching liquid droplet thumb (zero blur!)
+    Rectangle {
+        property <length> thumb-w: touch.pressed ? 29px : 24px;
+        y: 3px;
+        x: root.checked ? parent.width - thumb-w - 3px : 3px;
+        width: thumb-w;
+        height: 24px;
+        border-radius: 12px;
+        background: @linear-gradient(180deg, #FFFFFF 0%, #EEF2F7 100%);
+        border-width: 1px;
+        border-color: #FFFFFF;
+
+        animate width {
+            duration: NovaTheme.anim-fast;
+            easing: cubic-bezier(0.24, 1.35, 0.36, 1.0);
+        }
         animate x {
-            duration: NovaTheme.anim-spring;
-            easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+            duration: NovaTheme.anim-liquid;
+            easing: cubic-bezier(0.22, 1.28, 0.32, 1.0);
         }
     }
 
-    TouchArea {
+    touch := TouchArea {
         clicked => {
             root.checked = !root.checked;
             root.toggled(root.checked);
@@ -146,6 +242,7 @@ export component ToggleSwitch inherits Rectangle {
     }
 }
 
+// iPhone iOS 26 Gliding Liquid Lens (3 segments, elastic overshoot, zero blur!)
 export component SegmentedLens3 inherits Rectangle {
     in property <string> label-0: "System";
     in property <string> label-1: "Dark";
@@ -153,31 +250,45 @@ export component SegmentedLens3 inherits Rectangle {
     in-out property <int> selected: 0;
     callback changed(int);
 
-    height: 40px;
-    border-radius: 20px;
+    height: 42px;
+    border-radius: 21px;
     background: NovaTheme.elevated;
     border-width: 1px;
     border-color: NovaTheme.border-soft;
+    clip: true;
 
     property <length> seg-w: (self.width - 6px) / 3;
+    property <bool> any-pressed: t0.pressed || t1.pressed || t2.pressed;
 
-    // Gliding Liquid Lens indicator
+    // Gliding Liquid Lens Crystal Capsule
     Rectangle {
-        x: 3px + root.selected * root.seg-w;
-        y: 3px;
-        width: max(0px, root.seg-w);
-        height: max(0px, parent.height - 6px);
-        border-radius: 17px;
-        background: NovaTheme.surface;
+        property <length> stretch: root.any-pressed ? 6px : 0px;
+        x: max(3px, 3px + root.selected * root.seg-w - stretch / 2);
+        y: root.any-pressed ? 2px : 3px;
+        width: max(0px, min(parent.width - 6px, root.seg-w + stretch));
+        height: max(0px, parent.height - (root.any-pressed ? 4px : 6px));
+        border-radius: self.height / 2;
+        background: @linear-gradient(170deg, NovaTheme.glass-top 0%, NovaTheme.surface 100%);
         border-width: 1px;
-        border-color: NovaTheme.border;
-        drop-shadow-blur: 8px;
-        drop-shadow-offset-y: 2px;
-        drop-shadow-color: #00000022;
+        border-color: NovaTheme.specular-top;
+        clip: true;
 
         animate x {
+            duration: NovaTheme.anim-liquid;
+            easing: cubic-bezier(0.22, 1.26, 0.32, 1.0);
+        }
+        animate width, y, height {
             duration: NovaTheme.anim-spring;
-            easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+            easing: cubic-bezier(0.24, 1.32, 0.34, 1.0);
+        }
+
+        // Sharp upper specular rim inside lens
+        Rectangle {
+            x: 10px;
+            y: 1px;
+            width: max(0px, parent.width - 20px);
+            height: 1px;
+            background: @linear-gradient(90deg, transparent 0%, NovaTheme.specular-top 50%, transparent 100%);
         }
     }
 
@@ -185,7 +296,7 @@ export component SegmentedLens3 inherits Rectangle {
         padding: 3px;
         spacing: 0px;
 
-        TouchArea {
+        t0 := TouchArea {
             clicked => { root.selected = 0; root.changed(0); }
             Text {
                 text: root.label-0;
@@ -198,7 +309,7 @@ export component SegmentedLens3 inherits Rectangle {
                 animate color { duration: NovaTheme.anim-fast; }
             }
         }
-        TouchArea {
+        t1 := TouchArea {
             clicked => { root.selected = 1; root.changed(1); }
             Text {
                 text: root.label-1;
@@ -211,7 +322,7 @@ export component SegmentedLens3 inherits Rectangle {
                 animate color { duration: NovaTheme.anim-fast; }
             }
         }
-        TouchArea {
+        t2 := TouchArea {
             clicked => { root.selected = 2; root.changed(2); }
             Text {
                 text: root.label-2;
@@ -227,43 +338,59 @@ export component SegmentedLens3 inherits Rectangle {
     }
 }
 
+// iPhone iOS 26 Gliding Liquid Lens (2 segments, elastic stretch, zero blur!)
 export component SegmentedLens2 inherits Rectangle {
     in property <string> label-0: "Tabs";
     in property <string> label-1: "Private";
     in-out property <int> selected: 0;
     callback changed(int);
 
-    height: 42px;
-    border-radius: 21px;
+    height: 44px;
+    border-radius: 22px;
     background: NovaTheme.elevated;
     border-width: 1px;
     border-color: NovaTheme.border-soft;
+    clip: true;
 
     property <length> seg-w: (self.width - 6px) / 2;
+    property <bool> any-pressed: t0.pressed || t1.pressed;
 
     Rectangle {
-        x: 3px + root.selected * root.seg-w;
-        y: 3px;
-        width: max(0px, root.seg-w);
-        height: max(0px, parent.height - 6px);
-        border-radius: 18px;
-        background: root.selected == 1 ? #7C3AED : NovaTheme.surface;
+        property <length> stretch: root.any-pressed ? 8px : 0px;
+        x: max(3px, 3px + root.selected * root.seg-w - stretch / 2);
+        y: root.any-pressed ? 2px : 3px;
+        width: max(0px, min(parent.width - 6px, root.seg-w + stretch));
+        height: max(0px, parent.height - (root.any-pressed ? 4px : 6px));
+        border-radius: self.height / 2;
+        background: root.selected == 1
+            ? @linear-gradient(135deg, #7C3AED 0%, #A78BFA 100%)
+            : @linear-gradient(170deg, NovaTheme.glass-top 0%, NovaTheme.surface 100%);
         border-width: 1px;
-        border-color: root.selected == 1 ? #A78BFA : NovaTheme.border;
-        drop-shadow-blur: 10px;
-        drop-shadow-offset-y: 2px;
-        drop-shadow-color: #00000028;
+        border-color: root.selected == 1 ? #DDD6FE : NovaTheme.specular-top;
+        clip: true;
 
         animate x {
+            duration: NovaTheme.anim-liquid;
+            easing: cubic-bezier(0.22, 1.26, 0.32, 1.0);
+        }
+        animate width, y, height {
             duration: NovaTheme.anim-spring;
-            easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+            easing: cubic-bezier(0.24, 1.32, 0.34, 1.0);
         }
         animate background, border-color { duration: NovaTheme.anim-med; }
+
+        Rectangle {
+            x: 12px;
+            y: 1px;
+            width: max(0px, parent.width - 24px);
+            height: 1px;
+            background: @linear-gradient(90deg, transparent 0%, #FFFFFF88 50%, transparent 100%);
+        }
     }
 
     HorizontalLayout {
         padding: 3px;
-        TouchArea {
+        t0 := TouchArea {
             clicked => { root.selected = 0; root.changed(0); }
             Text {
                 text: root.label-0;
@@ -275,7 +402,7 @@ export component SegmentedLens2 inherits Rectangle {
                 vertical-alignment: center;
             }
         }
-        TouchArea {
+        t1 := TouchArea {
             clicked => { root.selected = 1; root.changed(1); }
             Text {
                 text: root.label-1;
@@ -290,25 +417,66 @@ export component SegmentedLens2 inherits Rectangle {
     }
 }
 
+// iPhone Fluid Glossy Primary Button with crisp specular sweep & elastic press
 export component PrimaryButton inherits Rectangle {
     in property <string> label: "Action";
     in property <bool> danger: false;
     callback clicked();
 
-    height: 44px;
-    border-radius: 14px;
-    background: danger ? NovaTheme.danger : @linear-gradient(135deg, NovaTheme.accent 0%, NovaTheme.accent-end 100%);
-    opacity: touch.pressed ? 0.84 : 1.0;
-    animate opacity { duration: NovaTheme.anim-fast; }
+    height: 46px;
+    background: transparent;
+
+    Rectangle {
+        property <length> pad: touch.pressed ? 2.5px : 0px;
+        x: pad;
+        y: pad;
+        width: max(0px, parent.width - pad * 2);
+        height: max(0px, parent.height - pad * 2);
+        border-radius: 16px;
+        background: danger
+            ? @linear-gradient(135deg, #DC2626 0%, #EF4444 100%)
+            : @linear-gradient(135deg, NovaTheme.accent 0%, NovaTheme.accent-end 100%);
+        border-width: 1px;
+        border-color: #FFFFFF44;
+        clip: true;
+
+        animate x, y, width, height {
+            duration: NovaTheme.anim-spring;
+            easing: cubic-bezier(0.24, 1.34, 0.36, 1.0);
+        }
+
+        // Sharp upper specular rim
+        Rectangle {
+            x: 12px;
+            y: 1px;
+            width: max(0px, parent.width - 24px);
+            height: 1.2px;
+            background: @linear-gradient(90deg, transparent 0%, #FFFFFF88 50%, transparent 100%);
+        }
+
+        // Liquid glossy sweep on press
+        Rectangle {
+            x: touch.pressed ? parent.width * 0.25 : -parent.width * 0.9;
+            y: 0px;
+            width: parent.width * 0.75;
+            height: parent.height;
+            background: @linear-gradient(105deg, transparent 0%, #FFFFFF38 50%, transparent 100%);
+            animate x { duration: 280ms; easing: cubic-bezier(0.2, 1.0, 0.32, 1.0); }
+        }
+    }
 
     Text {
         text: root.label;
         color: #FFFFFF;
         font-family: NovaTheme.font-sans;
-        font-size: 13.5px;
+        font-size: touch.pressed ? 13px : 13.5px;
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
+        animate font-size {
+            duration: NovaTheme.anim-spring;
+            easing: cubic-bezier(0.24, 1.32, 0.36, 1.0);
+        }
     }
 
     touch := TouchArea {

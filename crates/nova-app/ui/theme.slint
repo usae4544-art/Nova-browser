@@ -7,17 +7,21 @@ export global NovaTheme {
     in-out property <length> safe-top: 28px;
     in-out property <length> safe-bottom: 16px;
 
-    // Core Backgrounds (Reel: Deep Charcoal Void + Slate Glass + Luminous Portal)
-    out property <color> bg: is-incognito ? #0C0A10 : (is-dark ? #0A0D12 : #F3F4F6);
+    // Crisp Zero-Blur Optical Liquid Glass Tokens (iPhone iOS 26 style)
+    out property <color> bg: is-incognito ? #0C0A10 : (is-dark ? #0A0D12 : #EEF2F7);
     out property <color> surface: is-incognito ? #17131E : (is-dark ? #12161E : #FFFFFF);
-    out property <color> elevated: is-incognito ? #221C2C : (is-dark ? #1A202B : #ECEFF3);
-    out property <color> glass-bg: is-incognito ? #17131EEB : (is-dark ? #12161EE6 : #FFFFFFEC);
-    out property <color> glass-strong: is-incognito ? #1E1928F5 : (is-dark ? #151A24F4 : #FFFFFFF6);
+    out property <color> elevated: is-incognito ? #231D2E : (is-dark ? #1B212D : #E6ECF4);
+    out property <color> glass-bg: is-incognito ? #1A1524 : (is-dark ? #131822 : #FFFFFF);
+    out property <color> glass-top: is-incognito ? #261E35 : (is-dark ? #1D2533 : #FFFFFF);
+    out property <color> glass-bottom: is-incognito ? #120E19 : (is-dark ? #0E121A : #F1F5FA);
+    out property <color> glass-strong: is-incognito ? #201A2C : (is-dark ? #161C27 : #FFFFFF);
 
-    // Specular & Wireframe Tokens
-    out property <color> border: is-incognito ? #332945 : (is-dark ? #263142 : #DCE2EC);
-    out property <color> border-soft: is-incognito ? #2B223B : (is-dark ? #1D2634 : #E5E9F0);
-    out property <color> specular-top: is-incognito ? #C4B5FD33 : (is-dark ? #FDBA7440 : #FFFFFFD9);
+    // Razor-sharp Optical Specular & Wireframe Tokens (NO BLUR)
+    out property <color> border: is-incognito ? #423558 : (is-dark ? #2F3B4F : #CBD5E1);
+    out property <color> border-soft: is-incognito ? #2B223B : (is-dark ? #1D2634 : #DCE4EE);
+    out property <color> specular-top: is-incognito ? #E9D5FF66 : (is-dark ? #FFFFFF4D : #FFFFFFFF);
+    out property <color> specular-bottom: is-incognito ? #A78BFA33 : (is-dark ? #FDBA7433 : #CBD5E166);
+    out property <color> sheen-color: is-incognito ? #FFFFFF1F : (is-dark ? #FFFFFF1A : #FFFFFF99);
     out property <color> wire-cyan: is-dark ? #64B5E530 : #2563EB20;
     out property <color> wire-cyan-strong: is-dark ? #7DD3FC55 : #2563EB40;
     out property <color> portal-orange: #E86A24;
@@ -39,12 +43,13 @@ export global NovaTheme {
     out property <color> secure: #22C55E;
     out property <color> warning: #F59E0B;
     out property <color> danger: #EF4444;
-    out property <color> overlay-scrim: is-dark ? #00000088 : #0F172A55;
+    out property <color> overlay-scrim: is-dark ? #04060AAA : #0F172A44;
 
-    // Animation Durations (respects Reduced Motion)
-    out property <duration> anim-fast: reduced-motion ? 0ms : 140ms;
-    out property <duration> anim-med: reduced-motion ? 0ms : 220ms;
-    out property <duration> anim-spring: reduced-motion ? 0ms : 280ms;
+    // iPhone Fluid Liquid Spring Durations (respects Reduced Motion)
+    out property <duration> anim-fast: reduced-motion ? 0ms : 150ms;
+    out property <duration> anim-med: reduced-motion ? 0ms : 260ms;
+    out property <duration> anim-spring: reduced-motion ? 0ms : 360ms;
+    out property <duration> anim-liquid: reduced-motion ? 0ms : 440ms;
 
     // Fonts
     out property <string> font-sans: "Plus Jakarta Sans";

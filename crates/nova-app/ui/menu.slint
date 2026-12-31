@@ -121,14 +121,14 @@ export component BrowserMenuOverlay inherits Rectangle {
     sheet := GlassCard {
         x: 12px;
         width: parent.width - 24px;
-        y: root.is-open ? parent.height - self.height - NovaTheme.safe-bottom - 14px : parent.height + 40px;
-        height: content.preferred-height + 28px;
-        corner-radius: 26px;
+        y: root.is-open ? parent.height - self.height - NovaTheme.safe-bottom - 14px : parent.height + 60px;
+        height: content.preferred-height + 34px;
+        corner-radius: 30px;
         strong: true;
 
         animate y {
-            duration: NovaTheme.anim-spring;
-            easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+            duration: NovaTheme.anim-liquid;
+            easing: cubic-bezier(0.20, 1.22, 0.32, 1.0);
         }
 
         // Swallow clicks inside sheet
@@ -136,7 +136,21 @@ export component BrowserMenuOverlay inherits Rectangle {
 
         content := VerticalLayout {
             padding: 16px;
+            padding-top: 10px;
             spacing: 14px;
+
+            // Crisp iPhone sheet drag handle pill
+            Rectangle {
+                height: 6px;
+                Rectangle {
+                    x: (parent.width - 40px) / 2;
+                    y: 0px;
+                    width: 40px;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: NovaTheme.border;
+                }
+            }
 
             // Header Handle + Page Bar
             HorizontalLayout {
