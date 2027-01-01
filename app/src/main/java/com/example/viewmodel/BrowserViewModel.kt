@@ -2269,6 +2269,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _pendingRedirectPermission.value = null
     }
 
+    fun resetSiteBlocksAndReload() = viewModelScope.launch {
+        webViewManager.resetSessionBlocks()
+        repository.setBlockImagesEnabled(false)
+        val tab = activeTab.value
+        if (!tab.isHome) {
+            webViewManager.reload(tab.id)
+        }
+        emitMessage("Images ON & blocked sites reset")
+    }
+
     fun hasActiveBackgroundMedia(): Boolean {
         return settings.value.backgroundAudioMode != BackgroundAudioMode.NEVER &&
             webViewManager.hasActiveAllowedBackgroundMedia()

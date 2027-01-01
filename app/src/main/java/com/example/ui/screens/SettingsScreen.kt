@@ -170,6 +170,7 @@ fun SettingsScreen(
     onSetPopupBlocking: (Boolean) -> Unit,
     onSetPopupBlockMode: (PopupBlockMode) -> Unit = { mode -> onSetPopupBlocking(mode != PopupBlockMode.OFF) },
     onSetRedirectBlockMode: (RedirectBlockMode) -> Unit = {},
+    onResetSiteBlocks: () -> Unit = {},
     onSetShowBlockedAlerts: (Boolean) -> Unit = {},
     onSetAllowCamera: (Boolean) -> Unit,
     onSetAllowMic: (Boolean) -> Unit,
@@ -910,6 +911,16 @@ fun SettingsScreen(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        TonalActionPill(
+                            icon = Icons.Rounded.Language,
+                            label = "Allow Photos & Reset Site Blocks",
+                            accent = primaryAccent,
+                            onClick = onResetSiteBlocks,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_reset_site_blocks_button")
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))

@@ -222,6 +222,19 @@ class AdBlockEngine {
             }
         }
 
+        // Always allow legitimate Google doodles, logos, favicons, Blogger/Google photos & Scholar
+        if ((reqHost == "google.com" || reqHost.endsWith(".google.com") || reqHost == "google.co.in" || reqHost.endsWith(".google.co.in")) &&
+            (pathAndQuery.startsWith("/logos/") || pathAndQuery.startsWith("/images/branding/") || pathAndQuery.startsWith("/doodles/") || pathOnly == "/favicon.ico")
+        ) {
+            return null
+        }
+        if (reqHost == "blogger.googleusercontent.com" && pathAndQuery.startsWith("/img/")) {
+            return null
+        }
+        if (reqHost == "scholar.google.com" || reqHost.endsWith(".scholar.google.com")) {
+            return null
+        }
+
         // Targeted host+path rules (e.g. youtube.com/pagead/, connect.facebook.net/en_us/fbevents.js)
         // run before protectedVideoHosts so ad endpoints are stripped while video segments stay intact.
         if (matchesHostPathRule(reqHost, pathAndQuery)) {

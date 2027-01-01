@@ -789,6 +789,17 @@ class NovaBrowserUnitTest {
             com.example.ui.screens.sniffViewerKindFromHeader(jpegHeader, jpegHeader.size)
         )
     }
+
+    @Test
+    fun adBlockEngine_allowsGoogleDoodlesLogosAndBloggerImages() {
+        val engine = AdBlockEngine()
+        engine.updateConfig(adBlockOn = true, trackerBlockOn = true, rules = emptyList())
+        assertNull(engine.checkShouldBlock("https://www.google.com/logos/doodles/2027/new-years-day-2027.gif", "https://www.google.com/"))
+        assertNull(engine.checkShouldBlock("https://www.google.co.in/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png", "https://www.google.co.in/"))
+        assertNull(engine.checkShouldBlock("https://blogger.googleusercontent.com/img/b/R29vZ2xl/sample.jpg", "https://example.com/"))
+        assertNull(engine.checkShouldBlock("https://scholar.google.com/scholar?q=rust", "https://www.google.com/"))
+    }
 }
+
 
 

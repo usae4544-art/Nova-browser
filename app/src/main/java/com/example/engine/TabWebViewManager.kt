@@ -236,6 +236,11 @@ class TabWebViewManager(
         }
     }
 
+    fun resetSessionBlocks() {
+        sessionDeniedPopupHosts.clear()
+        sessionDeniedRedirectHosts.clear()
+    }
+
     fun getBackgroundAudioTabIds(): Set<String> {
         return activeAudioTabs.entries
             .filter { (_, hostTitle) -> isBackgroundAudioAllowedForHost(hostTitle.first) }
@@ -563,10 +568,7 @@ class TabWebViewManager(
         }
         val wv = synchronized(webViewLock) { webViews[tabId] } ?: return
         if (clearOldFrameFirst) {
-            runCatching {
-                wv.stopLoading()
-                wv.evaluateJavascript("try{if(document.body)document.body.innerHTML='';}catch(e){}", null)
-            }
+            runCatching { wv.stopLoading() }
         }
         if (currentSettings.doNotTrackEnabled) {
             val privacyHeaders = mapOf(
@@ -954,7 +956,8 @@ class TabWebViewManager(
                             pageHost.isNotBlank() &&
                             targetHost.isNotBlank() &&
                             !AdBlockEngine.isSameSite(targetHost, pageHost) &&
-                            (request.isRedirect || !request.hasGesture())
+                            !isSameBrandFamily(targetHost, pageHost) &&
+                            request.isRedirect
 
                         if (isCrossSiteRedirect && currentSettings.adBlockEnabled &&
                             adBlockEngine.checkShouldBlock(targetStr, pageUrl) != null
@@ -1244,7 +1247,7 @@ class TabWebViewManager(
                     !extraUrl.isNullOrBlank() &&
                     !isThumbnailImageUrl &&
                     (extraUrl.startsWith("http://") || extraUrl.startsWith("https://"))
-                if (canUseHitExtra && extraUrl != null) {
+                if (canUseHitExtra) {
                     val targetHost = UrlResolver.extractHost(extraUrl).removePrefix("www.")
                     val isVideoStreamLink = STREAMABLE_MEDIA_EXTENSIONS.any { extraPath.endsWith(it) }
                     if (currentSettings.adBlockEnabled && adBlockEngine.checkShouldBlock(extraUrl, pageUrl) != null) {
@@ -1698,6 +1701,31 @@ class TabWebViewManager(
             normalized.endsWith(".okta.com")
     }
 
+    private fun isSameBrandFamily(hostA: String, hostB: String): Boolean {
+        fun family(raw: String): String {
+            val h = raw.trim().lowercase().removePrefix("www.").removePrefix("m.")
+            return when {
+                h == "google.com" || h.startsWith("google.") || h.contains(".google.") ||
+                    h == "youtu.be" || h == "youtube.com" || h.endsWith(".youtube.com") ||
+                    h.endsWith("gstatic.com") || h.endsWith("googleusercontent.com") -> "google"
+                h == "amazon.com" || h.startsWith("amazon.") || h.contains(".amazon.") ||
+                    h == "amzn.to" || h == "amzn.in" -> "amazon"
+                h == "twitter.com" || h.endsWith(".twitter.com") ||
+                    h == "x.com" || h.endsWith(".x.com") || h == "t.co" -> "x"
+                h == "facebook.com" || h.endsWith(".facebook.com") ||
+                    h == "fb.com" || h == "fb.watch" -> "meta"
+                h == "instagram.com" || h.endsWith(".instagram.com") ||
+                    h == "cdninstagram.com" || h.endsWith(".cdninstagram.com") -> "instagram"
+                h == "reddit.com" || h.endsWith(".reddit.com") || h == "redd.it" -> "reddit"
+                h == "wikipedia.org" || h.endsWith(".wikipedia.org") -> "wikipedia"
+                else -> ""
+            }
+        }
+        val fA = family(hostA)
+        val fB = family(hostB)
+        return fA.isNotEmpty() && fA == fB
+    }
+
     /**
      * Blocks YouTube pre-roll/mid-roll/feed ads by pruning player ad JSON payloads,
      * hiding ad slots via CSS, and safely skipping any active ad playback fallback
@@ -2045,26 +2073,26 @@ class TabWebViewManager(
                             style.id = styleId;
                             style.textContent =
                                 ':root { color-scheme: dark !important; } ' +
-                                'html[data-nova-dark="1"], html[data-nova-dark="1"] body { background-color: #0b0f1b !important; color: #e5ecff !important; } ' +
+                                'html[data-nova-dark="1"], html[data-nova-dark="1"] body { background-color: #09090B !important; color: #FAFAFA !important; } ' +
                                 'html[data-nova-dark="1"] [data-nova-dark-surface="1"] { ' +
-                                '  background-color: #101629 !important; background-image: none !important; color: #e5ecff !important; border-color: rgba(148,163,184,0.24) !important; ' +
+                                '  background-color: #141418 !important; color: #FAFAFA !important; border-color: rgba(255,255,255,0.12) !important; ' +
                                 '} ' +
-                                'html[data-nova-dark="1"] [data-nova-dark-surface="1"] * { color: #e2e8f8 !important; border-color: rgba(148,163,184,0.20) !important; } ' +
-                                'html[data-nova-dark="1"] [data-nova-dark-surface="1"] a, html[data-nova-dark="1"] a { color: #7dd3fc !important; } ' +
+                                'html[data-nova-dark="1"] [data-nova-dark-surface="1"] * { color: #F4F4F5 !important; border-color: rgba(255,255,255,0.10) !important; } ' +
+                                'html[data-nova-dark="1"] [data-nova-dark-surface="1"] a, html[data-nova-dark="1"] a { color: #93C5FD !important; } ' +
                                 'html[data-nova-dark="1"] main, html[data-nova-dark="1"] article, html[data-nova-dark="1"] section, ' +
                                 'html[data-nova-dark="1"] header, html[data-nova-dark="1"] nav, html[data-nova-dark="1"] footer, ' +
                                 'html[data-nova-dark="1"] aside, html[data-nova-dark="1"] table, html[data-nova-dark="1"] tr, ' +
                                 'html[data-nova-dark="1"] td, html[data-nova-dark="1"] th, html[data-nova-dark="1"] dialog { ' +
-                                '  border-color: rgba(148,163,184,0.22) !important; ' +
+                                '  border-color: rgba(255,255,255,0.12) !important; ' +
                                 '} ' +
                                 'html[data-nova-dark="1"] p, html[data-nova-dark="1"] h1, html[data-nova-dark="1"] h2, html[data-nova-dark="1"] h3, ' +
                                 'html[data-nova-dark="1"] h4, html[data-nova-dark="1"] h5, html[data-nova-dark="1"] h6, ' +
-                                'html[data-nova-dark="1"] li, html[data-nova-dark="1"] label { color: #e2e8f8 !important; } ' +
+                                'html[data-nova-dark="1"] li, html[data-nova-dark="1"] label { color: #F4F4F5 !important; } ' +
                                 'html[data-nova-dark="1"] input, html[data-nova-dark="1"] textarea, html[data-nova-dark="1"] select, ' +
                                 'html[data-nova-dark="1"] [contenteditable="true"], html[data-nova-dark="1"] [role="listbox"], ' +
                                 'html[data-nova-dark="1"] [role="combobox"], html[data-nova-dark="1"] .UUbT9, ' +
                                 'html[data-nova-dark="1"] .aajZCb, html[data-nova-dark="1"] .sbct { ' +
-                                '  background-color: #161f36 !important; color: #f1f5ff !important; border-color: rgba(148,163,184,0.34) !important; ' +
+                                '  background-color: #18181B !important; color: #FAFAFA !important; border-color: rgba(255,255,255,0.18) !important; ' +
                                 '} ' +
                                 'html[data-nova-dark="1"] video, html[data-nova-dark="1"] audio, html[data-nova-dark="1"] img, ' +
                                 'html[data-nova-dark="1"] picture, html[data-nova-dark="1"] canvas, html[data-nova-dark="1"] svg, html[data-nova-dark="1"] iframe { ' +

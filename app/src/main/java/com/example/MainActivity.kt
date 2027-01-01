@@ -831,6 +831,7 @@ fun NovaBrowserApp(
                             onSetPopupBlocking = viewModel::setPopupBlockingEnabled,
                             onSetPopupBlockMode = viewModel::setPopupBlockMode,
                             onSetRedirectBlockMode = viewModel::setRedirectBlockMode,
+                            onResetSiteBlocks = viewModel::resetSiteBlocksAndReload,
                             onSetShowBlockedAlerts = viewModel::setShowBlockedAlerts,
                             onSetAllowCamera = viewModel::setAllowCameraSites,
                             onSetAllowMic = viewModel::setAllowMicSites,
