@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -50,11 +51,17 @@ data class BrowserSettings(
     val httpsOnlyMode: Boolean = false,
     val cookiesEnabled: Boolean = true,
     val thirdPartyCookiesEnabled: Boolean = false,
+    val doNotTrackEnabled: Boolean = true,
+    val blockImagesEnabled: Boolean = false,
+    val keepScreenOn: Boolean = false,
+    val clearDataOnExit: Boolean = false,
     val javascriptEnabled: Boolean = true,
     val popupBlockingEnabled: Boolean = true,
     val autoDarkWebsites: Boolean = true,
     val showTopBar: Boolean = true,
     val showBottomBar: Boolean = true,
+    val floatingOrbXFraction: Float = 0.94f,
+    val floatingOrbYFraction: Float = 0.88f,
     val textZoomPercent: Int = 100,
     val allowCameraSites: Boolean = true,
     val allowMicSites: Boolean = true,
@@ -98,11 +105,17 @@ class BrowserPreferences(private val context: Context) {
         val HTTPS_ONLY_MODE = booleanPreferencesKey("https_only_mode")
         val COOKIES_ENABLED = booleanPreferencesKey("cookies_enabled")
         val THIRD_PARTY_COOKIES = booleanPreferencesKey("third_party_cookies")
+        val DO_NOT_TRACK = booleanPreferencesKey("do_not_track_enabled")
+        val BLOCK_IMAGES = booleanPreferencesKey("block_images_enabled")
+        val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val CLEAR_DATA_ON_EXIT = booleanPreferencesKey("clear_data_on_exit")
         val JAVASCRIPT_ENABLED = booleanPreferencesKey("javascript_enabled")
         val POPUP_BLOCKING = booleanPreferencesKey("popup_blocking")
         val AUTO_DARK_WEBSITES = booleanPreferencesKey("auto_dark_websites")
         val SHOW_TOP_BAR = booleanPreferencesKey("show_top_bar")
         val SHOW_BOTTOM_BAR = booleanPreferencesKey("show_bottom_bar")
+        val FLOATING_ORB_X = floatPreferencesKey("floating_orb_x_fraction")
+        val FLOATING_ORB_Y = floatPreferencesKey("floating_orb_y_fraction")
         val TEXT_ZOOM = intPreferencesKey("text_zoom")
         val ALLOW_CAMERA = booleanPreferencesKey("allow_camera")
         val ALLOW_MIC = booleanPreferencesKey("allow_mic")
@@ -143,11 +156,17 @@ class BrowserPreferences(private val context: Context) {
             httpsOnlyMode = prefs[Keys.HTTPS_ONLY_MODE] ?: false,
             cookiesEnabled = prefs[Keys.COOKIES_ENABLED] ?: true,
             thirdPartyCookiesEnabled = prefs[Keys.THIRD_PARTY_COOKIES] ?: false,
+            doNotTrackEnabled = prefs[Keys.DO_NOT_TRACK] ?: true,
+            blockImagesEnabled = prefs[Keys.BLOCK_IMAGES] ?: false,
+            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: false,
+            clearDataOnExit = prefs[Keys.CLEAR_DATA_ON_EXIT] ?: false,
             javascriptEnabled = prefs[Keys.JAVASCRIPT_ENABLED] ?: true,
             popupBlockingEnabled = prefs[Keys.POPUP_BLOCKING] ?: true,
             autoDarkWebsites = prefs[Keys.AUTO_DARK_WEBSITES] ?: true,
             showTopBar = prefs[Keys.SHOW_TOP_BAR] ?: true,
             showBottomBar = prefs[Keys.SHOW_BOTTOM_BAR] ?: true,
+            floatingOrbXFraction = (prefs[Keys.FLOATING_ORB_X] ?: 0.94f).coerceIn(0f, 1f),
+            floatingOrbYFraction = (prefs[Keys.FLOATING_ORB_Y] ?: 0.88f).coerceIn(0f, 1f),
             textZoomPercent = (prefs[Keys.TEXT_ZOOM] ?: 100).coerceIn(75, 200),
             allowCameraSites = prefs[Keys.ALLOW_CAMERA] ?: true,
             allowMicSites = prefs[Keys.ALLOW_MIC] ?: true,
@@ -212,6 +231,22 @@ class BrowserPreferences(private val context: Context) {
         context.novaDataStore.edit { it[Keys.THIRD_PARTY_COOKIES] = enabled }
     }
 
+    suspend fun setDoNotTrackEnabled(enabled: Boolean) {
+        context.novaDataStore.edit { it[Keys.DO_NOT_TRACK] = enabled }
+    }
+
+    suspend fun setBlockImagesEnabled(enabled: Boolean) {
+        context.novaDataStore.edit { it[Keys.BLOCK_IMAGES] = enabled }
+    }
+
+    suspend fun setKeepScreenOn(enabled: Boolean) {
+        context.novaDataStore.edit { it[Keys.KEEP_SCREEN_ON] = enabled }
+    }
+
+    suspend fun setClearDataOnExit(enabled: Boolean) {
+        context.novaDataStore.edit { it[Keys.CLEAR_DATA_ON_EXIT] = enabled }
+    }
+
     suspend fun setJavaScriptEnabled(enabled: Boolean) {
         context.novaDataStore.edit { it[Keys.JAVASCRIPT_ENABLED] = enabled }
     }
@@ -244,6 +279,13 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setShowBottomBar(enabled: Boolean) {
         context.novaDataStore.edit { it[Keys.SHOW_BOTTOM_BAR] = enabled }
+    }
+
+    suspend fun setFloatingOrbPosition(xFraction: Float, yFraction: Float) {
+        context.novaDataStore.edit {
+            it[Keys.FLOATING_ORB_X] = xFraction.coerceIn(0f, 1f)
+            it[Keys.FLOATING_ORB_Y] = yFraction.coerceIn(0f, 1f)
+        }
     }
 
     suspend fun setTextZoomPercent(zoom: Int) {

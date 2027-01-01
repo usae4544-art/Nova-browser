@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -77,8 +78,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -87,6 +96,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -95,6 +106,8 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -102,6 +115,8 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -195,7 +210,9 @@ fun BrowserMainScreen(
     onFindNext: (Boolean) -> Unit,
     onCloseFindInPage: () -> Unit,
     onExitFullscreen: () -> Unit,
-    onExitFullscreenVideo: () -> Unit
+    onExitFullscreenVideo: () -> Unit,
+    onRestoreBottomBar: () -> Unit = {},
+    onSaveOrbPosition: (Float, Float) -> Unit = { _, _ -> }
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -603,26 +620,24 @@ fun BrowserMainScreen(
             )
         }
 
-        // Minimal Translucent Corner Menu Handle when Bottom Dock is hidden OR compacted while scrolling down
-        AnimatedVisibility(
-            visible = !showBottomCapsule && !isFullscreenMode && fullscreenVideoView == null && !isImeVisible,
-            enter = fadeIn(tween(140)),
-            exit = fadeOut(tween(120)),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(16.dp)
-        ) {
-            IphoneLiquidGlassPill(
-                accentGlow = activeTab.isIncognito
-            ) {
-                GlassIconButton(
-                    icon = Icons.Rounded.MoreHoriz,
-                    contentDescription = stringResource(R.string.cd_menu),
-                    onClick = onOpenMenu,
-                    testTagName = "floating_quick_menu_handle"
-                )
-            }
+        // Zero-footprint Draggable iOS-style Liquid Glass Orb when Bottom Dock is hidden
+        // Morphs smoothly into a tiny translucent circular orb ("gola") after 3s idle; drag anywhere, tap to restore dock!
+        if (!showBottomCapsule && !isFullscreenMode && fullscreenVideoView == null && !isImeVisible) {
+            DraggableFloatingGlassOrb(
+                isIncognito = activeTab.isIncognito,
+                initialXFraction = settings.floatingOrbXFraction,
+                initialYFraction = settings.floatingOrbYFraction,
+                onPositionSaved = onSaveOrbPosition,
+                onRestoreBottomBar = {
+                    if (!settings.showBottomBar) {
+                        onRestoreBottomBar()
+                    } else {
+                        expandCompactScrolledBars = true
+                    }
+                },
+                onOpenMenu = onOpenMenu,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         // Exit Fullscreen Floating Pill
@@ -1264,3 +1279,286 @@ private fun IphoneFloatingLiquidDock(
         }
     }
 }
+
+internal fun clampOrbFraction(value: Float): Float = value.coerceIn(0f, 1f)
+
+/**
+ * Zero-footprint iPhone AssistiveTouch-style floating Liquid Glass control when the Bottom Bar is hidden.
+ * - Uses GPU-only graphicsLayer translation (zero relayout & zero lag while dragging).
+ * - Can be dragged anywhere on screen and remembers its position across launches.
+ * - Auto-morphs with bouncy iOS spring physics into a tiny translucent circular orb ("gola") after 3s idle.
+ * - Tap the orb (or ↑ on the expanded pill) to bring back the Bottom Bar; long-press (or ⋯) for Menu.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DraggableFloatingGlassOrb(
+    isIncognito: Boolean,
+    initialXFraction: Float,
+    initialYFraction: Float,
+    onPositionSaved: (Float, Float) -> Unit,
+    onRestoreBottomBar: () -> Unit,
+    onOpenMenu: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalNovaGlassColors.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+
+    var isIdle by remember { mutableStateOf(false) }
+    var isDragging by remember { mutableStateOf(false) }
+    var interactionNonce by remember { mutableIntStateOf(0) }
+    var xFraction by remember(initialXFraction) { mutableFloatStateOf(clampOrbFraction(initialXFraction)) }
+    var yFraction by remember(initialYFraction) { mutableFloatStateOf(clampOrbFraction(initialYFraction)) }
+
+    // Auto-morph smoothly into a tiny circular orb ("gola") after 3s without interaction
+    LaunchedEffect(interactionNonce, isDragging) {
+        if (isDragging) {
+            isIdle = false
+        } else {
+            delay(3000L)
+            isIdle = true
+        }
+    }
+
+    val liquidSpring = spring<androidx.compose.ui.unit.Dp>(
+        dampingRatio = 0.64f,
+        stiffness = 380f
+    )
+    val orbWidth by animateDpAsState(
+        targetValue = if (isIdle && !isDragging) 36.dp else 94.dp,
+        animationSpec = liquidSpring,
+        label = "floating_orb_width"
+    )
+    val orbHeight by animateDpAsState(
+        targetValue = if (isIdle && !isDragging) 36.dp else 44.dp,
+        animationSpec = liquidSpring,
+        label = "floating_orb_height"
+    )
+    val orbAlpha by animateFloatAsState(
+        targetValue = when {
+            isDragging -> 1.0f
+            isIdle -> 0.58f
+            else -> 0.96f
+        },
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "floating_orb_alpha"
+    )
+    val orbScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.12f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = 420f),
+        label = "floating_orb_scale"
+    )
+
+    val statusTopDp = WindowInsets.statusBars.union(WindowInsets.captionBar)
+        .asPaddingValues()
+        .calculateTopPadding()
+    val edgeMarginPx = with(density) { 10.dp.toPx() }
+    val safeTopPx = with(density) { (statusTopDp + 10.dp).toPx() }
+    val safeBottomPx = with(density) { 12.dp.toPx() } +
+        WindowInsets.navigationBars.getBottom(density).toFloat()
+
+    val accentStart = if (isIncognito) IncognitoAccent else glass.accentStart
+    val accentEnd = glass.accentEnd
+
+    BoxWithConstraints(modifier = modifier) {
+        val containerW = with(density) { maxWidth.toPx() }
+        val containerH = with(density) { maxHeight.toPx() }
+        val halfW = with(density) { orbWidth.toPx() / 2f }
+        val halfH = with(density) { orbHeight.toPx() / 2f }
+
+        val minCenterX = (edgeMarginPx + halfW).coerceAtMost(containerW / 2f)
+        val maxCenterX = (containerW - edgeMarginPx - halfW).coerceAtLeast(minCenterX)
+        val minCenterY = (safeTopPx + halfH).coerceAtMost(containerH / 2f)
+        val maxCenterY = (containerH - safeBottomPx - halfH).coerceAtLeast(minCenterY)
+
+        val spanX = (maxCenterX - minCenterX).coerceAtLeast(1f)
+        val spanY = (maxCenterY - minCenterY).coerceAtLeast(1f)
+
+        val latestMinX by androidx.compose.runtime.rememberUpdatedState(minCenterX)
+        val latestMaxX by androidx.compose.runtime.rememberUpdatedState(maxCenterX)
+        val latestMinY by androidx.compose.runtime.rememberUpdatedState(minCenterY)
+        val latestMaxY by androidx.compose.runtime.rememberUpdatedState(maxCenterY)
+        val latestSpanX by androidx.compose.runtime.rememberUpdatedState(spanX)
+        val latestSpanY by androidx.compose.runtime.rememberUpdatedState(spanY)
+
+        val centerX = minCenterX + spanX * xFraction
+        val centerY = minCenterY + spanY * yFraction
+
+        val pillShape = CircleShape
+        val borderBrush = Brush.linearGradient(
+            listOf(
+                accentStart.copy(alpha = if (isIdle) 0.72f else 0.90f),
+                if (glass.isDark) Color.White.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.98f),
+                accentEnd.copy(alpha = if (isIdle) 0.60f else 0.80f)
+            )
+        )
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(width = orbWidth, height = orbHeight)
+                .graphicsLayer {
+                    translationX = centerX - halfW
+                    translationY = centerY - halfH
+                    scaleX = orbScale
+                    scaleY = orbScale
+                    alpha = orbAlpha
+                }
+                .shadow(
+                    elevation = if (isDragging) 10.dp else if (isIdle) 3.dp else 6.dp,
+                    shape = pillShape,
+                    ambientColor = accentStart.copy(alpha = if (glass.isDark) 0.34f else 0.20f),
+                    spotColor = Color.Black.copy(alpha = if (glass.isDark) 0.42f else 0.16f)
+                )
+                .clip(pillShape)
+                .background(
+                    if (isIdle && !isDragging) {
+                        glass.glassSurfaceStrong.copy(alpha = if (glass.isDark) 0.78f else 0.86f)
+                    } else {
+                        glass.glassSurfaceStrong
+                    }
+                )
+                .drawWithCache {
+                    val topRim = if (glass.isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.96f)
+                    onDrawWithContent {
+                        drawContent()
+                        drawLine(
+                            color = topRim,
+                            start = Offset(x = size.width * 0.22f, y = 1.2f),
+                            end = Offset(x = size.width * 0.78f, y = 1.2f),
+                            strokeWidth = 1.4f
+                        )
+                    }
+                }
+                .border(
+                    width = if (isDragging) 1.5.dp else 1.1.dp,
+                    brush = borderBrush,
+                    shape = pillShape
+                )
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = {
+                            isDragging = true
+                            isIdle = false
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            val nextCx = (latestMinX + latestSpanX * xFraction + dragAmount.x)
+                                .coerceIn(latestMinX, latestMaxX)
+                            val nextCy = (latestMinY + latestSpanY * yFraction + dragAmount.y)
+                                .coerceIn(latestMinY, latestMaxY)
+                            xFraction = clampOrbFraction((nextCx - latestMinX) / latestSpanX)
+                            yFraction = clampOrbFraction((nextCy - latestMinY) / latestSpanY)
+                        },
+                        onDragEnd = {
+                            isDragging = false
+                            interactionNonce++
+                            onPositionSaved(xFraction, yFraction)
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            interactionNonce++
+                        }
+                    )
+                }
+                .testTag("floating_quick_menu_handle")
+        ) {
+            if (isIdle && !isDragging) {
+                // Idle sleek circular orb ("gola") — tap restores Bottom Bar immediately, long-press opens Menu
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .combinedClickable(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onRestoreBottomBar()
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                interactionNonce++
+                                isIdle = false
+                                onOpenMenu()
+                            }
+                        )
+                ) {
+                    // Inner luminous droplet ring
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(
+                                        accentStart.copy(alpha = 0.90f),
+                                        accentEnd.copy(alpha = 0.45f)
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = 0.65f),
+                                shape = CircleShape
+                            )
+                    )
+                }
+            } else {
+                // Expanded active pill: [↑ Restore Dock | ⋯ Menu]
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 4.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onRestoreBottomBar()
+                            }
+                            .testTag("floating_orb_restore_dock")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = "Show Bottom Dock",
+                            tint = accentStart,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(width = 1.dp, height = 18.dp)
+                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                interactionNonce++
+                                onOpenMenu()
+                            }
+                            .testTag("floating_orb_menu")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreHoriz,
+                            contentDescription = stringResource(R.string.cd_menu),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

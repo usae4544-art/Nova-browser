@@ -1377,6 +1377,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun deleteHistoryItem(id: Long) = viewModelScope.launch { repository.deleteHistoryItem(id) }
 
+    fun clearCookiesOnly() {
+        webViewManager.clearCookiesOnly()
+        emitMessage("Browser cookies cleared")
+    }
+
     fun clearAllBrowsingData() = viewModelScope.launch {
         repository.clearHistory()
         webViewManager.clearAllBrowsingData()
@@ -2152,8 +2157,30 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         emitMessage("Custom homepage saved")
     }
     fun setHttpsOnlyMode(enabled: Boolean) = viewModelScope.launch { repository.setHttpsOnlyMode(enabled) }
-    fun setCookiesEnabled(enabled: Boolean) = viewModelScope.launch { repository.setCookiesEnabled(enabled) }
-    fun setThirdPartyCookiesEnabled(enabled: Boolean) = viewModelScope.launch { repository.setThirdPartyCookiesEnabled(enabled) }
+    fun setCookiesEnabled(enabled: Boolean) = viewModelScope.launch {
+        repository.setCookiesEnabled(enabled)
+        emitMessage(if (enabled) "Cookies enabled" else "Cookies disabled")
+    }
+    fun setThirdPartyCookiesEnabled(enabled: Boolean) = viewModelScope.launch {
+        repository.setThirdPartyCookiesEnabled(enabled)
+        emitMessage(if (enabled) "Third-party cookies allowed" else "Third-party cookies blocked")
+    }
+    fun setDoNotTrackEnabled(enabled: Boolean) = viewModelScope.launch {
+        repository.setDoNotTrackEnabled(enabled)
+        emitMessage(if (enabled) "Do Not Track (DNT + GPC) ON" else "Do Not Track OFF")
+    }
+    fun setBlockImagesEnabled(enabled: Boolean) = viewModelScope.launch {
+        repository.setBlockImagesEnabled(enabled)
+        emitMessage(if (enabled) "Data Saver: images blocked" else "Images enabled")
+    }
+    fun setKeepScreenOn(enabled: Boolean) = viewModelScope.launch {
+        repository.setKeepScreenOn(enabled)
+        emitMessage(if (enabled) "Keep Screen On enabled" else "Keep Screen On disabled")
+    }
+    fun setClearDataOnExit(enabled: Boolean) = viewModelScope.launch {
+        repository.setClearDataOnExit(enabled)
+        emitMessage(if (enabled) "Auto-clear data on exit ON" else "Auto-clear data on exit OFF")
+    }
     fun setJavaScriptEnabled(enabled: Boolean) = viewModelScope.launch { repository.setJavaScriptEnabled(enabled) }
     fun setPopupBlockingEnabled(enabled: Boolean) = viewModelScope.launch { repository.setPopupBlockingEnabled(enabled) }
     fun setPopupBlockMode(mode: PopupBlockMode) = viewModelScope.launch {
@@ -2207,6 +2234,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setShowBottomBar(enabled: Boolean) = viewModelScope.launch {
         repository.setShowBottomBar(enabled)
         _barsHiddenByScroll.value = false
+    }
+    fun setFloatingOrbPosition(xFraction: Float, yFraction: Float) = viewModelScope.launch {
+        repository.setFloatingOrbPosition(xFraction, yFraction)
     }
     fun setTextZoomPercent(zoom: Int) = viewModelScope.launch { repository.setTextZoomPercent(zoom) }
     fun setAllowCameraSites(enabled: Boolean) = viewModelScope.launch { repository.setAllowCameraSites(enabled) }

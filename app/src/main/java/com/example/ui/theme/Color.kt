@@ -2,39 +2,39 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Core #2 Metallic Graphite Dark Palette
-val DeepCosmicBg = Color(0xFF0E1014)
-val DeepCosmicSurface = Color(0xFF161920)
-val DeepCosmicElevated = Color(0xFF1F242E)
+// Obsidian Aurora Dark Palette (deep cosmic navy-black with luminous cyan-violet energy)
+val DeepCosmicBg = Color(0xFF060A13)
+val DeepCosmicSurface = Color(0xFF0E1524)
+val DeepCosmicElevated = Color(0xFF172136)
 
-val ElectricCyan = Color(0xFF38BDF8)
-val LuminousViolet = Color(0xFF6366F1)
+val ElectricCyan = Color(0xFF22D3EE)
+val LuminousViolet = Color(0xFF818CF8)
 val NeonIndigo = Color(0xFF6366F1)
-val PlasmaBlue = Color(0xFF2563EB)
-val AuroraMagenta = Color(0xFF60A5FA)
+val PlasmaBlue = Color(0xFF3B82F6)
+val AuroraMagenta = Color(0xFFC084FC)
 
-val MintSecure = Color(0xFF22C55E)
+val MintSecure = Color(0xFF10B981)
 val AmberWarning = Color(0xFFF59E0B)
-val CoralDanger = Color(0xFFEF4444)
+val CoralDanger = Color(0xFFF43F5E)
 
-// Incognito Stealth Palette (Kept intact in its refined dark stealth theme)
-val IncognitoBg = Color(0xFF0C0A10)
-val IncognitoSurface = Color(0xFF17131E)
-val IncognitoElevated = Color(0xFF221C2C)
-val IncognitoAccent = Color(0xFFA78BFA)
-val IncognitoHighlight = Color(0xFFC4B5FD)
+// Incognito Stealth Amethyst Void Palette
+val IncognitoBg = Color(0xFF080510)
+val IncognitoSurface = Color(0xFF130E20)
+val IncognitoElevated = Color(0xFF1F1633)
+val IncognitoAccent = Color(0xFFC4B5FD)
+val IncognitoHighlight = Color(0xFFE9D5FF)
 
-// Core #2 Brushed Silver White Light Palette
-val FrostLightBg = Color(0xFFF3F4F6)
+// iOS 26 Pearl Frost Light Palette (airy porcelain-white with crisp sapphire & iris depth)
+val FrostLightBg = Color(0xFFF1F5FB)
 val FrostLightSurface = Color(0xFFFFFFFF)
-val FrostLightElevated = Color(0xFFECEFF3)
+val FrostLightElevated = Color(0xFFE8EEF8)
 val FrostPrimary = Color(0xFF2563EB)
-val FrostSecondary = Color(0xFF4F46E5)
-val FrostTertiary = Color(0xFF1D4ED8)
-val FrostOnBg = Color(0xFF0F172A)
-val FrostOnSurfaceVariant = Color(0xFF64748B)
+val FrostSecondary = Color(0xFF6366F1)
+val FrostTertiary = Color(0xFF0EA5E9)
+val FrostOnBg = Color(0xFF0B1221)
+val FrostOnSurfaceVariant = Color(0xFF52607A)
 
 // Text Colors for Dark & Incognito
-val TextPrimaryDark = Color(0xFFF4F6FA)
-val TextSecondaryDark = Color(0xFF8C95A6)
-val TextMutedDark = Color(0xFF647084)
+val TextPrimaryDark = Color(0xFFF4F7FD)
+val TextSecondaryDark = Color(0xFF94A3BE)
+val TextMutedDark = Color(0xFF64748B)

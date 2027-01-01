@@ -147,6 +147,13 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    override fun onDestroy() {
+        if (isFinishing && !isChangingConfigurations && browserViewModel.settings.value.clearDataOnExit) {
+            runCatching { browserViewModel.clearAllBrowsingData() }
+        }
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -263,6 +270,15 @@ fun NovaBrowserApp(
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    LaunchedEffect(settings.keepScreenOn) {
+        val window = (context as? Activity)?.window ?: return@LaunchedEffect
+        if (settings.keepScreenOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
@@ -458,7 +474,12 @@ fun NovaBrowserApp(
                 onFindNext = viewModel::findNextMatch,
                 onCloseFindInPage = viewModel::closeFindInPage,
                 onExitFullscreen = viewModel::toggleFullscreenMode,
-                onExitFullscreenVideo = viewModel::exitFullscreenVideo
+                onExitFullscreenVideo = viewModel::exitFullscreenVideo,
+                onRestoreBottomBar = {
+                    viewModel.setShowBottomBar(true)
+                    viewModel.emitMessage("Bottom Floating Dock restored")
+                },
+                onSaveOrbPosition = viewModel::setFloatingOrbPosition
             )
 
             OverlayScrimLayer(
@@ -528,6 +549,8 @@ fun NovaBrowserApp(
                             autoDarkWebsites = settings.autoDarkWebsites,
                             showTopBar = settings.showTopBar,
                             showBottomBar = settings.showBottomBar,
+                            cookiesEnabled = settings.cookiesEnabled,
+                            blockImagesEnabled = settings.blockImagesEnabled,
                             isBookmarked = isCurrentBookmarked,
                             adBlockEnabled = settings.adBlockEnabled,
                             blockedCount = adBlockStats.totalBlocked,
@@ -570,7 +593,13 @@ fun NovaBrowserApp(
                             onToggleShowBottomBar = {
                                 val next = !settings.showBottomBar
                                 viewModel.setShowBottomBar(next)
-                                viewModel.emitMessage(if (next) "Bottom Floating Dock shown" else "Bottom Floating Dock hidden")
+                                viewModel.emitMessage(if (next) "Bottom Floating Dock shown" else "Bottom Dock hidden · Drag orb anywhere")
+                            },
+                            onToggleCookies = {
+                                viewModel.setCookiesEnabled(!settings.cookiesEnabled)
+                            },
+                            onToggleBlockImages = {
+                                viewModel.setBlockImagesEnabled(!settings.blockImagesEnabled)
                             },
                             onGoHome = { viewModel.goHome() },
                             onOpenTabSwitcher = {
@@ -789,6 +818,12 @@ fun NovaBrowserApp(
                             },
                             onSetCookies = viewModel::setCookiesEnabled,
                             onSetThirdPartyCookies = viewModel::setThirdPartyCookiesEnabled,
+                            onSetDoNotTrack = viewModel::setDoNotTrackEnabled,
+                            onSetBlockImages = viewModel::setBlockImagesEnabled,
+                            onSetKeepScreenOn = viewModel::setKeepScreenOn,
+                            onSetClearDataOnExit = viewModel::setClearDataOnExit,
+                            onClearCookiesOnly = viewModel::clearCookiesOnly,
+                            onClearAllBrowsingData = viewModel::clearAllBrowsingData,
                             onSetJavaScript = viewModel::setJavaScriptEnabled,
                             onSetPopupBlocking = viewModel::setPopupBlockingEnabled,
                             onSetPopupBlockMode = viewModel::setPopupBlockMode,

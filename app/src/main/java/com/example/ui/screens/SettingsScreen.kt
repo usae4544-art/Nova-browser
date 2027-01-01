@@ -55,7 +55,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -156,6 +158,12 @@ fun SettingsScreen(
     onSetHttpsOnly: (Boolean) -> Unit,
     onSetCookies: (Boolean) -> Unit,
     onSetThirdPartyCookies: (Boolean) -> Unit,
+    onSetDoNotTrack: (Boolean) -> Unit = {},
+    onSetBlockImages: (Boolean) -> Unit = {},
+    onSetKeepScreenOn: (Boolean) -> Unit = {},
+    onSetClearDataOnExit: (Boolean) -> Unit = {},
+    onClearCookiesOnly: () -> Unit = {},
+    onClearAllBrowsingData: () -> Unit = {},
     onSetJavaScript: (Boolean) -> Unit,
     onSetPopupBlocking: (Boolean) -> Unit,
     onSetPopupBlockMode: (PopupBlockMode) -> Unit = { mode -> onSetPopupBlocking(mode != PopupBlockMode.OFF) },
@@ -196,6 +204,7 @@ fun SettingsScreen(
 
     var homepageInput by remember(settings.customHomepageUrl) { mutableStateOf(settings.customHomepageUrl) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
+    var showClearAllConfirmDialog by remember { mutableStateOf(false) }
     var showExtensionUrlDialog by remember { mutableStateOf(false) }
     var showCustomExtensionDialog by remember { mutableStateOf(false) }
     var showSearchBar by remember { mutableStateOf(false) }
@@ -566,6 +575,14 @@ fun SettingsScreen(
                                 checked = settings.autoDarkWebsites,
                                 onCheckedChange = onSetAutoDarkWebsites
                             )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "Keep Screen On",
+                                subtitle = "Prevent screen sleep while reading or watching",
+                                checked = settings.keepScreenOn,
+                                onCheckedChange = onSetKeepScreenOn,
+                                switchTestTag = "settings_keep_screen_on_switch"
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -749,7 +766,7 @@ fun SettingsScreen(
             }
 
             // ─── 4. Privacy & Vault ───
-            if (matches("privacy", "security", "https", "cookie", "javascript", "popup", "pop-up", "redirect", "fingerprint", "biometric", "pin", "vault", "incognito", "private")) {
+            if (matches("privacy", "security", "https", "cookie", "dnt", "track", "gpc", "data saver", "image", "clear", "exit", "javascript", "popup", "pop-up", "redirect", "fingerprint", "biometric", "pin", "vault", "incognito", "private")) {
                 item(key = "sec_privacy") {
                     ExpandableSettingsCard(
                         title = "Privacy & Private Vault",
@@ -780,6 +797,30 @@ fun SettingsScreen(
                                 subtitle = "Off by default for stronger privacy",
                                 checked = settings.thirdPartyCookiesEnabled,
                                 onCheckedChange = onSetThirdPartyCookies
+                            )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "Do Not Track (DNT + GPC)",
+                                subtitle = "Send privacy headers to websites",
+                                checked = settings.doNotTrackEnabled,
+                                onCheckedChange = onSetDoNotTrack,
+                                switchTestTag = "settings_dnt_switch"
+                            )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "Data Saver (Block Images)",
+                                subtitle = "Skip images for faster loading & less data",
+                                checked = settings.blockImagesEnabled,
+                                onCheckedChange = onSetBlockImages,
+                                switchTestTag = "settings_data_saver_switch"
+                            )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "Clear Data on Exit",
+                                subtitle = "Auto-wipe history, cache & cookies on close",
+                                checked = settings.clearDataOnExit,
+                                onCheckedChange = onSetClearDataOnExit,
+                                switchTestTag = "settings_clear_on_exit_switch"
                             )
                             InsetDivider()
                             SettingsToggleRow(
@@ -833,6 +874,31 @@ fun SettingsScreen(
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            TonalActionPill(
+                                icon = Icons.Rounded.Cookie,
+                                label = "Clear Cookies",
+                                accent = secondaryAccent,
+                                onClick = onClearCookiesOnly,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_clear_cookies_button")
+                            )
+                            TonalActionPill(
+                                icon = Icons.Rounded.DeleteSweep,
+                                label = "Clear All Data",
+                                accent = CoralDanger,
+                                onClick = { showClearAllConfirmDialog = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_clear_all_data_button")
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
                         TonalActionPill(
                             icon = Icons.Rounded.Lock,
                             label = if (hasPinSet) "Reset Private Vault PIN" else "Set Private Vault PIN",
@@ -1388,6 +1454,43 @@ fun SettingsScreen(
     }
 
     // ─── Dialogs (Preserved Intact) ───
+    if (showClearAllConfirmDialog) {
+        LiquidGlassModalDialog(onDismissRequest = { showClearAllConfirmDialog = false }) {
+            Text("Clear All Browsing Data?", style = MaterialTheme.typography.titleLarge)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "This wipes browsing history, cache, cookies, form data, site storage, and shield stats.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(
+                    onClick = { showClearAllConfirmDialog = false },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = {
+                        showClearAllConfirmDialog = false
+                        onClearAllBrowsingData()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CoralDanger,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Clear All")
+                }
+            }
+        }
+    }
+
     if (showPinSetupDialog) {
         var pin by remember { mutableStateOf("") }
         var confirmPin by remember { mutableStateOf("") }

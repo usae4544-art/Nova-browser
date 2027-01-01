@@ -738,4 +738,25 @@ class NovaBrowserUnitTest {
         val cleanUrl = NovaExtensionEngine.stripTrackingQueryParams(dirtyUrl)
         assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ#t=10s", cleanUrl)
     }
+
+    @Test
+    fun floatingOrbClamp_keepsCoordinatesWithinBounds() {
+        assertEquals(0f, com.example.ui.screens.clampOrbFraction(-0.6f), 0.0001f)
+        assertEquals(0.42f, com.example.ui.screens.clampOrbFraction(0.42f), 0.0001f)
+        assertEquals(1f, com.example.ui.screens.clampOrbFraction(1.75f), 0.0001f)
+    }
+
+    @Test
+    fun browserSettings_privacyAndOrbDefaultsAreSafe() {
+        val defaults = com.example.data.preferences.BrowserSettings()
+        assertTrue(defaults.cookiesEnabled)
+        assertFalse(defaults.thirdPartyCookiesEnabled)
+        assertTrue(defaults.doNotTrackEnabled)
+        assertFalse(defaults.blockImagesEnabled)
+        assertFalse(defaults.keepScreenOn)
+        assertFalse(defaults.clearDataOnExit)
+        assertTrue(defaults.floatingOrbXFraction in 0f..1f)
+        assertTrue(defaults.floatingOrbYFraction in 0f..1f)
+    }
 }
+

@@ -129,7 +129,7 @@ fun BrowserBarLayoutPreview(
 
     val layoutSummary = when {
         showTopBar && showBottomBar -> "Both Top & Bottom floating bars active"
-        showTopBar && !showBottomBar -> "Top Bar only · Full-bleed bottom + corner menu handle"
+        showTopBar && !showBottomBar -> "Top Bar only · Draggable orb restores dock"
         !showTopBar && showBottomBar -> "Bottom Dock only · Clean edge-to-edge top view"
         else -> "Ultra Clean Full View · Both bars hidden (corner handle active)"
     }

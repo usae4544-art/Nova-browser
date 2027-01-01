@@ -44,7 +44,9 @@ import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EditNote
@@ -125,6 +127,8 @@ fun BrowserMenuOverlay(
     autoDarkWebsites: Boolean,
     showTopBar: Boolean,
     showBottomBar: Boolean,
+    cookiesEnabled: Boolean = true,
+    blockImagesEnabled: Boolean = false,
     isBookmarked: Boolean,
     adBlockEnabled: Boolean,
     blockedCount: Int,
@@ -136,6 +140,8 @@ fun BrowserMenuOverlay(
     onToggleAutoDarkWebsites: () -> Unit,
     onToggleShowTopBar: () -> Unit,
     onToggleShowBottomBar: () -> Unit,
+    onToggleCookies: () -> Unit = {},
+    onToggleBlockImages: () -> Unit = {},
     onGoHome: () -> Unit,
     onOpenTabSwitcher: () -> Unit,
     onForward: () -> Unit,
@@ -494,6 +500,32 @@ fun BrowserMenuOverlay(
                         active = showBottomBar,
                         onClick = onToggleShowBottomBar,
                         testTagName = "menu_toggle_bottom_bar",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Quick Cookies & Data Saver Switcher
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    GlassPillChip(
+                        label = if (cookiesEnabled) "Cookies: On" else "Cookies: Off",
+                        icon = Icons.Rounded.Cookie,
+                        active = cookiesEnabled,
+                        onClick = onToggleCookies,
+                        testTagName = "menu_toggle_cookies",
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassPillChip(
+                        label = if (blockImagesEnabled) "Data Saver: On" else "Data Saver: Off",
+                        icon = Icons.Rounded.DataSaverOn,
+                        active = blockImagesEnabled,
+                        onClick = onToggleBlockImages,
+                        testTagName = "menu_toggle_data_saver",
                         modifier = Modifier.weight(1f)
                     )
                 }

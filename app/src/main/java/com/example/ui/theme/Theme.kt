@@ -47,59 +47,59 @@ data class NovaGlassColors(
 
 val LocalNovaGlassColors = compositionLocalOf {
     NovaGlassColors(
-        glassSurface = Color(0xFF161920),
-        glassSurfaceStrong = Color(0xFF1C2029),
-        glassBorderTop = Color(0xFF2B3240),
-        glassBorderBottom = Color(0xFF232833),
+        glassSurface = Color(0xE80F172A),
+        glassSurfaceStrong = Color(0xF5131E33),
+        glassBorderTop = Color(0x3D93C5FD),
+        glassBorderBottom = Color(0x2438BDF8),
         accentStart = ElectricCyan,
         accentEnd = LuminousViolet,
-        glowColor = Color(0x18000000),
-        chipActiveBg = Color(0x2138BDF8),
+        glowColor = Color(0x2A22D3EE),
+        chipActiveBg = Color(0x2922D3EE),
         isDark = true,
         isIncognito = false
     )
 }
 
 private val NovaDarkColorScheme = darkColorScheme(
-    primary = PlasmaBlue,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF182A47),
-    onPrimaryContainer = Color(0xFFDBEAFE),
+    primary = ElectricCyan,
+    onPrimary = Color(0xFF031720),
+    primaryContainer = Color(0xFF122B46),
+    onPrimaryContainer = Color(0xFFE0F2FE),
     secondary = LuminousViolet,
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFF1A2238),
+    secondaryContainer = Color(0xFF1E2245),
     onSecondaryContainer = Color(0xFFE0E7FF),
-    tertiary = ElectricCyan,
-    onTertiary = Color(0xFF041926),
+    tertiary = AuroraMagenta,
+    onTertiary = Color(0xFF210B38),
     background = DeepCosmicBg,
     onBackground = TextPrimaryDark,
     surface = DeepCosmicSurface,
     onSurface = TextPrimaryDark,
     surfaceVariant = DeepCosmicElevated,
     onSurfaceVariant = TextSecondaryDark,
-    outline = Color(0xFF2E3543),
+    outline = Color(0xFF2A3B58),
     error = CoralDanger,
     onError = Color(0xFFFFFFFF)
 )
 
 private val NovaIncognitoColorScheme = darkColorScheme(
     primary = IncognitoHighlight,
-    onPrimary = Color(0xFF1C1033),
-    primaryContainer = Color(0xFF2E2147),
-    onPrimaryContainer = Color(0xFFF3E8FF),
+    onPrimary = Color(0xFF1E0E38),
+    primaryContainer = Color(0xFF332054),
+    onPrimaryContainer = Color(0xFFF5F3FF),
     secondary = IncognitoAccent,
-    onSecondary = Color(0xFF180E2B),
-    secondaryContainer = Color(0xFF281D3D),
+    onSecondary = Color(0xFF1A0D30),
+    secondaryContainer = Color(0xFF2A1A45),
     onSecondaryContainer = Color(0xFFEDE9FE),
-    tertiary = Color(0xFFC084FC),
-    onTertiary = Color(0xFF1B0D30),
+    tertiary = Color(0xFFE879F9),
+    onTertiary = Color(0xFF260930),
     background = IncognitoBg,
     onBackground = TextPrimaryDark,
     surface = IncognitoSurface,
     onSurface = TextPrimaryDark,
     surfaceVariant = IncognitoElevated,
-    onSurfaceVariant = Color(0xFFB8AECA),
-    outline = Color(0xFF392E4D),
+    onSurfaceVariant = Color(0xFFC4B8DC),
+    outline = Color(0xFF423161),
     error = CoralDanger,
     onError = Color(0xFFFFFFFF)
 )
@@ -112,7 +112,7 @@ private val NovaLightColorScheme = lightColorScheme(
     secondary = FrostSecondary,
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFE0E7FF),
-    onSecondaryContainer = Color(0xFF1E1B4B),
+    onSecondaryContainer = Color(0xFF312E81),
     tertiary = FrostTertiary,
     onTertiary = Color.White,
     background = FrostLightBg,
@@ -121,8 +121,8 @@ private val NovaLightColorScheme = lightColorScheme(
     onSurface = FrostOnBg,
     surfaceVariant = FrostLightElevated,
     onSurfaceVariant = FrostOnSurfaceVariant,
-    outline = Color(0xFFDCE2EC),
-    error = Color(0xFFDC2626),
+    outline = Color(0xFFCFD9EA),
+    error = Color(0xFFE11D48),
     onError = Color.White
 )
 
@@ -167,38 +167,38 @@ fun NovaBrowserTheme(
 
     val targetGlass = when {
         isIncognito -> NovaGlassColors(
-            glassSurface = IncognitoSurface,
-            glassSurfaceStrong = Color(0xFF1E1928),
-            glassBorderTop = Color(0xFF332945),
-            glassBorderBottom = Color(0xFF2B223B),
+            glassSurface = Color(0xEC161026),
+            glassSurfaceStrong = Color(0xF51D1533),
+            glassBorderTop = Color(0x47C4B5FD),
+            glassBorderBottom = Color(0x268B5CF6),
             accentStart = IncognitoAccent,
-            accentEnd = Color(0xFF7C3AED),
-            glowColor = Color(0x1A000000),
-            chipActiveBg = Color(0x2BA78BFA),
+            accentEnd = Color(0xFF8B5CF6),
+            glowColor = Color(0x2E8B5CF6),
+            chipActiveBg = Color(0x33A78BFA),
             isDark = true,
             isIncognito = true
         )
         useDark -> NovaGlassColors(
-            glassSurface = DeepCosmicSurface,
-            glassSurfaceStrong = Color(0xFF1C2029),
-            glassBorderTop = Color(0xFF2B3240),
-            glassBorderBottom = Color(0xFF232833),
+            glassSurface = Color(0xEC0F1729),
+            glassSurfaceStrong = Color(0xF5142038),
+            glassBorderTop = Color(0x4293C5FD),
+            glassBorderBottom = Color(0x2622D3EE),
             accentStart = ElectricCyan,
             accentEnd = LuminousViolet,
-            glowColor = Color(0x18000000),
-            chipActiveBg = Color(0x2138BDF8),
+            glowColor = Color(0x2822D3EE),
+            chipActiveBg = Color(0x2922D3EE),
             isDark = true,
             isIncognito = false
         )
         else -> NovaGlassColors(
-            glassSurface = FrostLightSurface,
-            glassSurfaceStrong = FrostLightSurface,
-            glassBorderTop = Color(0xFFDCE2EC),
-            glassBorderBottom = Color(0xFFE5E9F0),
+            glassSurface = Color(0xEEFFFFFF),
+            glassSurfaceStrong = Color(0xFAFFFFFF),
+            glassBorderTop = Color(0xFFFFFFFF),
+            glassBorderBottom = Color(0x382563EB),
             accentStart = FrostPrimary,
             accentEnd = FrostSecondary,
-            glowColor = Color(0x0E0F172A),
-            chipActiveBg = Color(0x172563EB),
+            glowColor = Color(0x1C2563EB),
+            chipActiveBg = Color(0x1F2563EB),
             isDark = false,
             isIncognito = false
         )

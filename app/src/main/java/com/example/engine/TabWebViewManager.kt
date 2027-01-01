@@ -524,11 +524,16 @@ class TabWebViewManager(
         if (pendingHomeAnchorTabs.remove(tabId)) {
             awaitingHomeCommitTabs.add(tabId)
         }
-        val privacyHeaders = mapOf(
-            "DNT" to "1",
-            "Sec-GPC" to "1"
-        )
-        synchronized(webViewLock) { webViews[tabId] }?.loadUrl(url, privacyHeaders)
+        val wv = synchronized(webViewLock) { webViews[tabId] } ?: return
+        if (currentSettings.doNotTrackEnabled) {
+            val privacyHeaders = mapOf(
+                "DNT" to "1",
+                "Sec-GPC" to "1"
+            )
+            wv.loadUrl(url, privacyHeaders)
+        } else {
+            wv.loadUrl(url)
+        }
     }
 
     /**
@@ -759,6 +764,14 @@ class TabWebViewManager(
             cookieManager.flush()
             WebViewDatabase.getInstance(appContext).clearHttpAuthUsernamePassword()
             WebViewDatabase.getInstance(appContext).clearFormData()
+        }
+    }
+
+    fun clearCookiesOnly() {
+        runCatching {
+            val cookieManager = CookieManager.getInstance()
+            cookieManager.removeAllCookies(null)
+            cookieManager.flush()
         }
     }
 
@@ -1241,6 +1254,7 @@ class TabWebViewManager(
             mediaPlaybackRequiresUserGesture = false
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = settings.popupBlockMode != PopupBlockMode.AUTO_BLOCK
+            blockNetworkImage = settings.blockImagesEnabled
             textZoom = settings.textZoomPercent
             mixedContentMode = if (settings.httpsOnlyMode) {
                 WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -1271,11 +1285,11 @@ class TabWebViewManager(
         runCatching {
             val cookieManager = CookieManager.getInstance()
             cookieManager.setAcceptCookie(settings.cookiesEnabled)
-            // Allow embedded video players (YouTube/Vimeo/etc.) while AdBlockEngine strips known trackers
             cookieManager.setAcceptThirdPartyCookies(
                 webView,
-                settings.cookiesEnabled && !isIncognito
+                settings.cookiesEnabled && settings.thirdPartyCookiesEnabled && !isIncognito
             )
+            cookieManager.flush()
         }
 
         applyDarkModeToWebView(webView, effectiveWebsiteDarkMode)

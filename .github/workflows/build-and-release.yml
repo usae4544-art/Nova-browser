@@ -108,6 +108,8 @@ jobs:
             RELEASE_TITLE="Nova Browser v1.0.3 (Community Reviews, Accounts, Sakuga Typewriter VFX & All-File Downloads)"
           elif [ "$TAG_NAME" = "v1.0.4" ]; then
             RELEASE_TITLE="Nova Browser v1.0.4 (Google Web Login, Soft Light Mode & Pull-Down Menu)"
+          elif [ "$TAG_NAME" = "v1.0.24" ]; then
+            RELEASE_TITLE="Nova Browser v1.0.24 (Draggable Orb, Aurora Dark & Light UI, Cookies & Privacy Suite)"
           else
             RELEASE_TITLE="Nova Browser ${TAG_NAME}"
           fi
@@ -120,8 +122,15 @@ jobs:
           # Delete existing release for this tag if it exists
           gh release delete "$TAG_NAME" --yes 2>/dev/null || true
 
-          # Create release and publish asset
-          gh release create "$TAG_NAME" ./app-debug.apk \
-            --title "$RELEASE_TITLE" \
-            --notes-file release_notes.md \
-            --latest
+          # Create release and publish asset with retry on transient GitHub API errors
+          for attempt in 1 2 3; do
+            if gh release create "$TAG_NAME" ./app-debug.apk \
+              --title "$RELEASE_TITLE" \
+              --notes-file release_notes.md \
+              --latest; then
+              exit 0
+            fi
+            echo "Release upload attempt $attempt failed; retrying in 10s..."
+            sleep 10
+          done
+          exit 1
