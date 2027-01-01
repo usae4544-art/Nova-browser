@@ -1123,7 +1123,7 @@ private fun IphoneFloatingLiquidDock(
             .testTag("iphone_liquid_glass_dock")
     ) {
         val dockPrimary = if (isIncognito) IncognitoAccent else glass.accentStart
-        val dockSecondary = if (isIncognito) Color(0xFF7C3AED) else glass.accentEnd
+        val dockSecondary = if (isIncognito) Color(0xFF71717A) else glass.accentEnd
         Box(
             modifier = Modifier
                 .fillMaxWidth()

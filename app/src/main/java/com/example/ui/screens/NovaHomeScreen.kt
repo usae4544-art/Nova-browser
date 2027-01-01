@@ -339,9 +339,9 @@ fun NovaHomeScreen(
                     .clip(emblemShape)
                     .background(
                         Brush.verticalGradient(
-                            if (isIncognito) listOf(Color(0xFF211A30), Color(0xFF120E1C))
-                            else if (glass.isDark) listOf(Color(0xFF1B1F29), Color(0xFF101319))
-                            else listOf(Color(0xFFFFFFFF), Color(0xFFEDF1F7))
+                            if (isIncognito) listOf(Color(0xFF1F1F23), Color(0xFF101012))
+                            else if (glass.isDark) listOf(Color(0xFF1D1D22), Color(0xFF111115))
+                            else listOf(Color(0xFFFFFFFF), Color(0xFFF2F2F5))
                         )
                     )
                     .border(

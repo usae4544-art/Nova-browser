@@ -142,8 +142,8 @@ fun Modifier.consumeAllTouches(): Modifier = pointerInput(Unit) {
 }
 
 /**
- * Zero-blur, GPU-cached ambient aurora mesh backdrop for Dark, Incognito & Light modes.
- * Drawn once via drawWithCache so scrolling and animations run at a locked 60/120fps with zero lag.
+ * Clean, zero-lag studio-light backdrop for Obsidian Dark, Matte Carbon Incognito & Editorial Light modes.
+ * Zero purple/neon AI blobs — subtle overhead monochrome luminance only, cached via drawWithCache.
  */
 @Composable
 fun NovaWallpaperBackground(
@@ -160,54 +160,35 @@ fun NovaWallpaperBackground(
                 val h = size.height
                 val baseBrush = when {
                     isIncognito -> Brush.verticalGradient(
-                        listOf(Color(0xFF0E091B), Color(0xFF080510), Color(0xFF100820))
+                        listOf(Color(0xFF0E0E10), Color(0xFF070708), Color(0xFF09090B))
                     )
                     glass.isDark -> Brush.verticalGradient(
-                        listOf(Color(0xFF0B1222), Color(0xFF060A13), Color(0xFF090F1D))
+                        listOf(Color(0xFF131317), Color(0xFF0B0B0D), Color(0xFF0D0D10))
                     )
                     else -> Brush.verticalGradient(
-                        listOf(Color(0xFFEAF2FF), Color(0xFFF3F6FC), Color(0xFFEEF2FF))
+                        listOf(Color(0xFFFAFAFC), Color(0xFFF5F5F7), Color(0xFFF0F0F4))
                     )
                 }
-                val glowTopLeft = Brush.radialGradient(
+                // Whisper-subtle neutral top studio sheen (like real anodized glass, NOT neon!)
+                val topSheen = Brush.radialGradient(
                     colors = when {
-                        isIncognito -> listOf(Color(0x388B5CF6), Color.Transparent)
-                        glass.isDark -> listOf(Color(0x3622D3EE), Color(0x163B82F6), Color.Transparent)
-                        else -> listOf(Color(0x4260A5FA), Color(0x1A38BDF8), Color.Transparent)
+                        isIncognito -> listOf(Color(0x12FFFFFF), Color.Transparent)
+                        glass.isDark -> listOf(Color(0x14FFFFFF), Color(0x06FFFFFF), Color.Transparent)
+                        else -> listOf(Color(0xFFFFFFFF), Color.Transparent)
                     },
-                    center = Offset(w * 0.14f, h * 0.10f),
-                    radius = w * 0.92f
-                )
-                val glowTopRight = Brush.radialGradient(
-                    colors = when {
-                        isIncognito -> listOf(Color(0x30C084FC), Color.Transparent)
-                        glass.isDark -> listOf(Color(0x2E818CF8), Color(0x12A855F7), Color.Transparent)
-                        else -> listOf(Color(0x34A5B4FC), Color(0x16C4B5FD), Color.Transparent)
-                    },
-                    center = Offset(w * 0.90f, h * 0.24f),
-                    radius = w * 0.85f
-                )
-                val glowBottom = Brush.radialGradient(
-                    colors = when {
-                        isIncognito -> listOf(Color(0x246D28D9), Color.Transparent)
-                        glass.isDark -> listOf(Color(0x1E0EA5E9), Color(0x0EE86A24), Color.Transparent)
-                        else -> listOf(Color(0x28BAE6FD), Color(0x14E0E7FF), Color.Transparent)
-                    },
-                    center = Offset(w * 0.50f, h * 0.92f),
-                    radius = w * 0.95f
+                    center = Offset(w * 0.5f, -h * 0.08f),
+                    radius = w * 1.15f
                 )
                 onDrawBehind {
                     drawRect(brush = baseBrush)
-                    drawRect(brush = glowTopLeft)
-                    drawRect(brush = glowTopRight)
-                    drawRect(brush = glowBottom)
+                    drawRect(brush = topSheen)
                 }
             }
     )
 }
 
 /**
- * Crisp zero-blur iOS 26 Liquid Glass container with dual specular meniscus rims and soft elevation.
+ * Clean architectural glass card with crisp neutral hairline border and subtle overhead highlight.
  */
 @Composable
 fun LiquidGlassSurface(
@@ -221,6 +202,11 @@ fun LiquidGlassSurface(
     val glass = LocalNovaGlassColors.current
     val fillColor = if (strong) glass.glassSurfaceStrong else glass.glassSurface
     val effectiveElevation = if (glass.isDark) 0.dp else minOf(elevation + 1.dp, 3.dp)
+    val borderColor = when {
+        accentBorder -> glass.accentStart.copy(alpha = if (glass.isDark) 0.45f else 0.38f)
+        glass.isDark -> Color.White.copy(alpha = 0.11f)
+        else -> Color(0xFFE4E4E7)
+    }
 
     Box(
         modifier = modifier
@@ -229,8 +215,8 @@ fun LiquidGlassSurface(
                     Modifier.shadow(
                         elevation = effectiveElevation,
                         shape = shape,
-                        ambientColor = glass.accentStart.copy(alpha = 0.08f),
-                        spotColor = Color(0xFF0F172A).copy(alpha = 0.10f)
+                        ambientColor = Color.Black.copy(alpha = 0.04f),
+                        spotColor = Color.Black.copy(alpha = 0.07f)
                     )
                 } else {
                     Modifier
@@ -240,14 +226,9 @@ fun LiquidGlassSurface(
             .background(fillColor)
             .drawWithCache {
                 val topRimColor = if (glass.isDark) {
-                    Color.White.copy(alpha = 0.14f)
+                    Color.White.copy(alpha = 0.09f)
                 } else {
-                    Color.White.copy(alpha = 0.96f)
-                }
-                val bottomRimColor = if (glass.isDark) {
-                    glass.accentStart.copy(alpha = 0.12f)
-                } else {
-                    glass.accentStart.copy(alpha = 0.10f)
+                    Color.White.copy(alpha = 0.90f)
                 }
                 onDrawWithContent {
                     drawContent()
@@ -255,33 +236,13 @@ fun LiquidGlassSurface(
                         color = topRimColor,
                         start = Offset(x = size.width * 0.06f, y = 1f),
                         end = Offset(x = size.width * 0.94f, y = 1f),
-                        strokeWidth = 1.6f
-                    )
-                    drawLine(
-                        color = bottomRimColor,
-                        start = Offset(x = size.width * 0.12f, y = size.height - 1f),
-                        end = Offset(x = size.width * 0.88f, y = size.height - 1f),
                         strokeWidth = 1.2f
                     )
                 }
             }
             .border(
-                width = 0.9.dp,
-                brush = if (accentBorder) {
-                    Brush.linearGradient(
-                        listOf(
-                            glass.accentStart.copy(alpha = if (glass.isDark) 0.62f else 0.48f),
-                            glass.accentEnd.copy(alpha = if (glass.isDark) 0.44f else 0.34f)
-                        )
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        listOf(
-                            if (glass.isDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.95f),
-                            if (glass.isDark) glass.glassBorderBottom else Color(0x302563EB)
-                        )
-                    )
-                },
+                width = 0.85.dp,
+                color = borderColor,
                 shape = shape
             ),
         content = content
@@ -289,7 +250,7 @@ fun LiquidGlassSurface(
 }
 
 /**
- * Crisp zero-blur floating Liquid Glass pill with specular highlight & subtle edge tint.
+ * Clean floating pill container with crisp neutral hairline border and soft elevation.
  */
 @Composable
 fun IphoneLiquidGlassPill(
@@ -299,47 +260,37 @@ fun IphoneLiquidGlassPill(
 ) {
     val glass = LocalNovaGlassColors.current
     val pillShape = RoundedCornerShape(50)
-    val borderBrush = if (accentGlow) {
-        Brush.linearGradient(
-            listOf(
-                glass.accentStart.copy(alpha = if (glass.isDark) 0.68f else 0.56f),
-                glass.accentEnd.copy(alpha = if (glass.isDark) 0.52f else 0.40f)
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                if (glass.isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.98f),
-                if (glass.isDark) glass.glassBorderBottom else Color(0x322563EB)
-            )
-        )
+    val borderColor = when {
+        accentGlow -> glass.accentStart.copy(alpha = if (glass.isDark) 0.40f else 0.34f)
+        glass.isDark -> Color.White.copy(alpha = 0.14f)
+        else -> Color(0xFFE2E2E7)
     }
 
     Box(
         modifier = modifier
             .shadow(
-                elevation = if (glass.isDark) 5.dp else 4.dp,
+                elevation = if (glass.isDark) 6.dp else 4.dp,
                 shape = pillShape,
-                ambientColor = if (glass.isDark) glass.accentStart.copy(alpha = 0.16f) else Color(0xFF1E3A8A).copy(alpha = 0.08f),
-                spotColor = Color.Black.copy(alpha = if (glass.isDark) 0.34f else 0.12f)
+                ambientColor = Color.Black.copy(alpha = if (glass.isDark) 0.35f else 0.06f),
+                spotColor = Color.Black.copy(alpha = if (glass.isDark) 0.42f else 0.10f)
             )
             .clip(pillShape)
             .background(glass.glassSurfaceStrong)
             .drawWithCache {
-                val topRim = if (glass.isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.96f)
+                val topRim = if (glass.isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.95f)
                 onDrawWithContent {
                     drawContent()
                     drawLine(
                         color = topRim,
                         start = Offset(x = size.width * 0.14f, y = 1f),
                         end = Offset(x = size.width * 0.86f, y = 1f),
-                        strokeWidth = 1.4f
+                        strokeWidth = 1.2f
                     )
                 }
             }
             .border(
-                width = 0.95.dp,
-                brush = borderBrush,
+                width = 0.9.dp,
+                color = borderColor,
                 shape = pillShape
             ),
         content = content

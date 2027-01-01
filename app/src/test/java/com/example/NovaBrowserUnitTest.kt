@@ -289,21 +289,21 @@ class NovaBrowserUnitTest {
         val light = SakugaPalette.forTheme(isDark = false, isIncognito = false)
         assertFalse(light.isDark)
         assertEquals(Color(0xFFFFFFFF), light.fill)
-        assertEquals(Color(0xFFBFDBFE), light.shade)
-        assertEquals(Color(0xFF2563EB), light.line)
-        assertEquals(Color(0xFF0284C7), light.accent)
+        assertEquals(Color(0xFFE4E4E7), light.shade)
+        assertEquals(Color(0xFF0A66E6), light.line)
+        assertEquals(Color(0xFF2563EB), light.accent)
 
         val dark = SakugaPalette.forTheme(isDark = true, isIncognito = false)
         assertTrue(dark.isDark)
-        assertEquals(Color(0xFF172247), dark.fill)
-        assertEquals(Color(0xFF0C1229), dark.shade)
+        assertEquals(Color(0xFF16161C), dark.fill)
+        assertEquals(Color(0xFF0E0E12), dark.shade)
         assertEquals(ElectricCyan, dark.line)
-        assertEquals(Color(0xFF818CF8), dark.accent)
+        assertEquals(Color(0xFF60A5FA), dark.accent)
 
         val incognito = SakugaPalette.forTheme(isDark = true, isIncognito = true)
         assertTrue(incognito.isDark)
         assertEquals(IncognitoAccent, incognito.accent)
-        assertEquals(Color(0xFF21143D), incognito.fill)
+        assertEquals(Color(0xFF1C1C20), incognito.fill)
     }
 
     @Test
