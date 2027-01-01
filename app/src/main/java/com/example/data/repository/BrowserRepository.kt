@@ -14,6 +14,7 @@ import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.BrowserPreferences
 import com.example.data.preferences.BrowserSettings
 import com.example.data.preferences.PopupBlockMode
+import com.example.data.preferences.RedirectBlockMode
 import com.example.data.preferences.SearchEngine
 import com.example.engine.SecurityUtils
 import com.example.ui.theme.AppThemeMode
@@ -406,10 +407,12 @@ class BrowserRepository(
     suspend fun setJavaScriptEnabled(enabled: Boolean) = preferences.setJavaScriptEnabled(enabled)
     suspend fun setPopupBlockingEnabled(enabled: Boolean) = preferences.setPopupBlockingEnabled(enabled)
     suspend fun setPopupBlockMode(mode: PopupBlockMode) = preferences.setPopupBlockMode(mode)
+    suspend fun setRedirectBlockMode(mode: RedirectBlockMode) = preferences.setRedirectBlockMode(mode)
     suspend fun setShowBlockedAlerts(show: Boolean) = preferences.setShowBlockedAlerts(show)
     suspend fun setAutoDarkWebsites(enabled: Boolean) = preferences.setAutoDarkWebsites(enabled)
     suspend fun setShowTopBar(enabled: Boolean) = preferences.setShowTopBar(enabled)
     suspend fun setShowBottomBar(enabled: Boolean) = preferences.setShowBottomBar(enabled)
+    suspend fun setAutoShowBarsOnScroll(enabled: Boolean) = preferences.setAutoShowBarsOnScroll(enabled)
     suspend fun setFloatingOrbPosition(xFraction: Float, yFraction: Float) =
         preferences.setFloatingOrbPosition(xFraction, yFraction)
     suspend fun setTextZoomPercent(zoom: Int) = preferences.setTextZoomPercent(zoom)

@@ -114,6 +114,8 @@ jobs:
             RELEASE_TITLE="Nova Browser v1.0.25 (Clean Flagship UI — Zero Purple, Obsidian Dark & Editorial Light)"
           elif [ "$TAG_NAME" = "v1.0.26" ]; then
             RELEASE_TITLE="Nova Browser v1.0.26 (shadcn/ui + DaisyUI Zinc Design & Clean Floating Button)"
+          elif [ "$TAG_NAME" = "v1.0.27" ]; then
+            RELEASE_TITLE="Nova Browser v1.0.27 (Video Click Fix, Redirect Blocker, Scroll Bars Toggle & Image Loading Fix)"
           else
             RELEASE_TITLE="Nova Browser ${TAG_NAME}"
           fi

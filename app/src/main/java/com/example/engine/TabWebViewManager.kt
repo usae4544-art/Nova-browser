@@ -37,6 +37,7 @@ import androidx.webkit.WebViewFeature
 import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.BrowserSettings
 import com.example.data.preferences.PopupBlockMode
+import com.example.data.preferences.RedirectBlockMode
 import com.example.vpn.OnionVpnStateHolder
 import org.json.JSONObject
 import java.util.Collections
@@ -67,6 +68,7 @@ data class TabWebEventCallbacks(
     val onGoogleWebAuthChanged: (isSignedIn: Boolean, email: String?, displayName: String?) -> Unit = { _, _, _ -> },
     val onPopupBlocked: (blockedHost: String) -> Unit = {},
     val onPopupPermissionRequested: (tabId: String, targetUrl: String, targetHost: String) -> Unit = { _, _, _ -> },
+    val onRedirectPermissionRequested: (tabId: String, targetUrl: String, targetHost: String) -> Unit = { _, _, _ -> },
     val onMediaPlaybackChanged: (
         tabId: String,
         host: String,
@@ -100,6 +102,8 @@ class TabWebViewManager(
     private val awaitingHomeCommitTabs = ConcurrentHashMap.newKeySet<String>()
     private val sessionAllowedPopupHosts = ConcurrentHashMap.newKeySet<String>()
     private val sessionDeniedPopupHosts = ConcurrentHashMap.newKeySet<String>()
+    private val sessionAllowedRedirectHosts = ConcurrentHashMap.newKeySet<String>()
+    private val sessionDeniedRedirectHosts = ConcurrentHashMap.newKeySet<String>()
     private val appliedSettingsCache = ConcurrentHashMap<String, Pair<BrowserSettings, Boolean>>()
     private val activeAudioTabs = ConcurrentHashMap<String, Pair<String, String>>()
     private val lastMediaProgress = ConcurrentHashMap<String, Triple<Boolean, Long, Long>>()
@@ -153,6 +157,7 @@ class TabWebViewManager(
     fun updateGlobalSettings(settings: BrowserSettings) {
         val barVisibilityChanged = currentSettings.showTopBar != settings.showTopBar ||
             currentSettings.showBottomBar != settings.showBottomBar
+        val imagesReenabled = currentSettings.blockImagesEnabled && !settings.blockImagesEnabled
         currentSettings = settings
         val cookieManager = runCatching { CookieManager.getInstance() }.getOrNull()
         cookieManager?.setAcceptCookie(settings.cookiesEnabled)
@@ -165,6 +170,12 @@ class TabWebViewManager(
                 desktopMode = desktopMode
             )
             appliedSettingsCache[tabId] = settings to desktopMode
+            if (imagesReenabled) {
+                val curUrl = currentPageUrls[tabId].orEmpty()
+                if (curUrl.startsWith("http://") || curUrl.startsWith("https://")) {
+                    runCatching { webView.reload() }
+                }
+            }
             if (barVisibilityChanged) {
                 injectFloatingGlassSafeInsets(webView)
             }
@@ -206,6 +217,22 @@ class TabWebViewManager(
         if (clean.isNotBlank()) {
             sessionAllowedPopupHosts.remove(clean)
             sessionDeniedPopupHosts.add(clean)
+        }
+    }
+
+    fun allowRedirectHostForSession(host: String) {
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.isNotBlank()) {
+            sessionDeniedRedirectHosts.remove(clean)
+            sessionAllowedRedirectHosts.add(clean)
+        }
+    }
+
+    fun denyRedirectHostForSession(host: String) {
+        val clean = host.trim().lowercase().removePrefix("www.")
+        if (clean.isNotBlank()) {
+            sessionAllowedRedirectHosts.remove(clean)
+            sessionDeniedRedirectHosts.add(clean)
         }
     }
 
@@ -445,7 +472,7 @@ class TabWebViewManager(
             isFocusableInTouchMode = true
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
             setBackgroundColor(
-                if (effectiveWebsiteDarkMode) android.graphics.Color.parseColor("#0A0E1B")
+                if (effectiveWebsiteDarkMode) android.graphics.Color.parseColor("#09090B")
                 else android.graphics.Color.WHITE
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -519,12 +546,28 @@ class TabWebViewManager(
         }
     }
 
-    fun loadUrl(tabId: String, url: String) {
+    fun clearTabViewToBlank(tabId: String) {
+        val wv = synchronized(webViewLock) { webViews[tabId] } ?: return
+        currentPageUrls.remove(tabId)
+        activeAudioTabs.remove(tabId)
+        runCatching {
+            wv.stopLoading()
+            wv.loadUrl("about:blank")
+        }
+    }
+
+    fun loadUrl(tabId: String, url: String, clearOldFrameFirst: Boolean = false) {
         currentPageUrls[tabId] = url
         if (pendingHomeAnchorTabs.remove(tabId)) {
             awaitingHomeCommitTabs.add(tabId)
         }
         val wv = synchronized(webViewLock) { webViews[tabId] } ?: return
+        if (clearOldFrameFirst) {
+            runCatching {
+                wv.stopLoading()
+                wv.evaluateJavascript("try{if(document.body)document.body.innerHTML='';}catch(e){}", null)
+            }
+        }
         if (currentSettings.doNotTrackEnabled) {
             val privacyHeaders = mapOf(
                 "DNT" to "1",
@@ -902,17 +945,47 @@ class TabWebViewManager(
                 if (scheme == "http" || scheme == "https" || scheme == "about" ||
                     scheme == "data" || scheme == "javascript"
                 ) {
-                    if ((scheme == "http" || scheme == "https") && currentSettings.adBlockEnabled) {
+                    if ((scheme == "http" || scheme == "https")) {
                         val pageUrl = currentPageUrls[tabId]
                         val targetStr = uri.toString()
                         val targetHost = UrlResolver.extractHost(targetStr).removePrefix("www.")
                         val pageHost = UrlResolver.extractHost(pageUrl).removePrefix("www.")
-                        val isCrossSiteRedirect = pageHost.isNotBlank() &&
+                        val isCrossSiteRedirect = request.isForMainFrame &&
+                            pageHost.isNotBlank() &&
+                            targetHost.isNotBlank() &&
                             !AdBlockEngine.isSameSite(targetHost, pageHost) &&
                             (request.isRedirect || !request.hasGesture())
-                        if (isCrossSiteRedirect && adBlockEngine.checkShouldBlock(targetStr, pageUrl) != null) {
-                            callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "ad redirect" })
+
+                        if (isCrossSiteRedirect && currentSettings.adBlockEnabled &&
+                            adBlockEngine.checkShouldBlock(targetStr, pageUrl) != null
+                        ) {
+                            if (currentSettings.redirectBlockMode != RedirectBlockMode.ALWAYS_BLOCK) {
+                                callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "ad redirect" })
+                            }
                             return true
+                        }
+
+                        if (isCrossSiteRedirect && !isSafeAuthHost(targetHost)) {
+                            if (targetHost in sessionDeniedRedirectHosts) {
+                                return true
+                            }
+                            if (targetHost !in sessionAllowedRedirectHosts) {
+                                when (currentSettings.redirectBlockMode) {
+                                    RedirectBlockMode.ALWAYS_BLOCK -> {
+                                        // Silently block cross-site redirect with ZERO popup/toast
+                                        return true
+                                    }
+                                    RedirectBlockMode.ASK -> {
+                                        callbacks?.onRedirectPermissionRequested?.invoke(
+                                            tabId,
+                                            targetStr,
+                                            targetHost
+                                        )
+                                        return true
+                                    }
+                                    RedirectBlockMode.OFF -> Unit
+                                }
+                            }
                         }
                     }
                     if ((scheme == "http" || scheme == "https") &&
@@ -936,6 +1009,7 @@ class TabWebViewManager(
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 val resolvedUrl = url ?: return
+                if (resolvedUrl.equals("about:blank", ignoreCase = true)) return
                 currentPageUrls[tabId] = resolvedUrl
                 activeAudioTabs.remove(tabId)
                 if (view != null) {
@@ -953,6 +1027,7 @@ class TabWebViewManager(
 
             override fun onPageCommitVisible(view: WebView?, url: String?) {
                 super.onPageCommitVisible(view, url)
+                if (url.equals("about:blank", ignoreCase = true)) return
                 if (view != null) {
                     val pageUrl = url ?: currentPageUrls[tabId]
                     injectWebRtcLeakGuard(view, OnionVpnStateHolder.shouldGuardWebRtc())
@@ -970,6 +1045,7 @@ class TabWebViewManager(
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 val resolvedUrl = url ?: view?.url.orEmpty()
+                if (resolvedUrl.equals("about:blank", ignoreCase = true)) return
                 currentPageUrls[tabId] = resolvedUrl
                 if (view != null) {
                     injectYouTubeAdBlockerScript(view, resolvedUrl)
@@ -996,6 +1072,7 @@ class TabWebViewManager(
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                if (url.equals("about:blank", ignoreCase = true)) return
                 if (awaitingHomeCommitTabs.remove(tabId) && view != null) {
                     val idx = view.copyBackForwardList().currentIndex
                     if (idx >= 0) {
@@ -1155,15 +1232,26 @@ class TabWebViewManager(
                 val isRealLinkTap = hitType == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
                     hitType == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                 val extraUrl = hitResult?.extra
-                if (!extraUrl.isNullOrBlank() && (extraUrl.startsWith("http://") || extraUrl.startsWith("https://"))) {
+                val extraPath = if (!extraUrl.isNullOrBlank()) {
+                    runCatching { Uri.parse(extraUrl).path?.lowercase().orEmpty() }.getOrDefault("")
+                } else ""
+                val isThumbnailImageUrl = listOf(".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".bmp")
+                    .any { extraPath.endsWith(it) }
+                // CRITICAL: For SRC_IMAGE_ANCHOR_TYPE (a video thumbnail wrapped in <a><img/></a>),
+                // hitResult.extra is the THUMBNAIL PHOTO src, NOT the <a href> video URL!
+                // Skip extraUrl in that case so WebViewTransport delivers the real <a href> video page/stream.
+                val canUseHitExtra = hitType == WebView.HitTestResult.SRC_ANCHOR_TYPE &&
+                    !extraUrl.isNullOrBlank() &&
+                    !isThumbnailImageUrl &&
+                    (extraUrl.startsWith("http://") || extraUrl.startsWith("https://"))
+                if (canUseHitExtra && extraUrl != null) {
                     val targetHost = UrlResolver.extractHost(extraUrl).removePrefix("www.")
-                    val extraPath = runCatching { Uri.parse(extraUrl).path?.lowercase().orEmpty() }.getOrDefault("")
                     val isVideoStreamLink = STREAMABLE_MEDIA_EXTENSIONS.any { extraPath.endsWith(it) }
                     if (currentSettings.adBlockEnabled && adBlockEngine.checkShouldBlock(extraUrl, pageUrl) != null) {
                         callbacks?.onPopupBlocked?.invoke(targetHost.ifBlank { "ad popup" })
                         return false
                     }
-                    // If user taps a video thumbnail or same-site media link, play it directly in-tab!
+                    // If user taps a video stream or same-site media link, play it directly in-tab!
                     if (isUserGesture && (isVideoStreamLink || (pageHost.isNotBlank() && AdBlockEngine.isSameSite(targetHost, pageHost)))) {
                         view.loadUrl(extraUrl)
                         return true
@@ -1254,6 +1342,7 @@ class TabWebViewManager(
             mediaPlaybackRequiresUserGesture = false
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = settings.popupBlockMode != PopupBlockMode.AUTO_BLOCK
+            loadsImagesAutomatically = true
             blockNetworkImage = settings.blockImagesEnabled
             textZoom = settings.textZoomPercent
             mixedContentMode = if (settings.httpsOnlyMode) {

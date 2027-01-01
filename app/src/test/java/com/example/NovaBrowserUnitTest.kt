@@ -755,8 +755,40 @@ class NovaBrowserUnitTest {
         assertFalse(defaults.blockImagesEnabled)
         assertFalse(defaults.keepScreenOn)
         assertFalse(defaults.clearDataOnExit)
+        assertEquals(com.example.data.preferences.RedirectBlockMode.ASK, defaults.redirectBlockMode)
+        assertFalse(defaults.autoShowBarsOnScroll)
         assertTrue(defaults.floatingOrbXFraction in 0f..1f)
         assertTrue(defaults.floatingOrbYFraction in 0f..1f)
     }
+
+    @Test
+    fun sniffViewerKind_prioritizesRealVideoMagicBytesOverWrongExtensions() {
+        val mp4Header = byteArrayOf(0, 0, 0, 0x18) + "ftypisom".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(0, 0, 0, 0)
+        assertEquals(
+            com.example.ui.screens.InAppViewerKind.VIDEO,
+            com.example.ui.screens.sniffViewerKindFromHeader(mp4Header, mp4Header.size)
+        )
+        val heicHeader = byteArrayOf(0, 0, 0, 0x18) + "ftypheic".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(0, 0, 0, 0)
+        assertEquals(
+            com.example.ui.screens.InAppViewerKind.IMAGE,
+            com.example.ui.screens.sniffViewerKindFromHeader(heicHeader, heicHeader.size)
+        )
+        val m4aHeader = byteArrayOf(0, 0, 0, 0x18) + "ftypM4A ".toByteArray(Charsets.ISO_8859_1) + byteArrayOf(0, 0, 0, 0)
+        assertEquals(
+            com.example.ui.screens.InAppViewerKind.AUDIO,
+            com.example.ui.screens.sniffViewerKindFromHeader(m4aHeader, m4aHeader.size)
+        )
+        val webmHeader = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte(), 0, 0, 0, 0, 0, 0, 0, 0)
+        assertEquals(
+            com.example.ui.screens.InAppViewerKind.VIDEO,
+            com.example.ui.screens.sniffViewerKindFromHeader(webmHeader, webmHeader.size)
+        )
+        val jpegHeader = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0, 0, 0, 0, 0, 0, 0, 0)
+        assertEquals(
+            com.example.ui.screens.InAppViewerKind.IMAGE,
+            com.example.ui.screens.sniffViewerKindFromHeader(jpegHeader, jpegHeader.size)
+        )
+    }
 }
+
 

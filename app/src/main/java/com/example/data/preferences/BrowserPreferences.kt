@@ -30,6 +30,12 @@ enum class PopupBlockMode(val label: String) {
     OFF("Off")
 }
 
+enum class RedirectBlockMode(val label: String) {
+    ASK("Ask"),
+    ALWAYS_BLOCK("Always"),
+    OFF("Off")
+}
+
 enum class SearchEngine(
     val displayName: String,
     val searchUrlTemplate: String,
@@ -57,9 +63,11 @@ data class BrowserSettings(
     val clearDataOnExit: Boolean = false,
     val javascriptEnabled: Boolean = true,
     val popupBlockingEnabled: Boolean = true,
+    val redirectBlockMode: RedirectBlockMode = RedirectBlockMode.ASK,
     val autoDarkWebsites: Boolean = true,
     val showTopBar: Boolean = true,
     val showBottomBar: Boolean = true,
+    val autoShowBarsOnScroll: Boolean = false,
     val floatingOrbXFraction: Float = 0.94f,
     val floatingOrbYFraction: Float = 0.88f,
     val textZoomPercent: Int = 100,
@@ -111,9 +119,11 @@ class BrowserPreferences(private val context: Context) {
         val CLEAR_DATA_ON_EXIT = booleanPreferencesKey("clear_data_on_exit")
         val JAVASCRIPT_ENABLED = booleanPreferencesKey("javascript_enabled")
         val POPUP_BLOCKING = booleanPreferencesKey("popup_blocking")
+        val REDIRECT_BLOCK_MODE = stringPreferencesKey("redirect_block_mode")
         val AUTO_DARK_WEBSITES = booleanPreferencesKey("auto_dark_websites")
         val SHOW_TOP_BAR = booleanPreferencesKey("show_top_bar")
         val SHOW_BOTTOM_BAR = booleanPreferencesKey("show_bottom_bar")
+        val AUTO_SHOW_BARS_ON_SCROLL = booleanPreferencesKey("auto_show_bars_on_scroll")
         val FLOATING_ORB_X = floatPreferencesKey("floating_orb_x_fraction")
         val FLOATING_ORB_Y = floatPreferencesKey("floating_orb_y_fraction")
         val TEXT_ZOOM = intPreferencesKey("text_zoom")
@@ -162,9 +172,13 @@ class BrowserPreferences(private val context: Context) {
             clearDataOnExit = prefs[Keys.CLEAR_DATA_ON_EXIT] ?: false,
             javascriptEnabled = prefs[Keys.JAVASCRIPT_ENABLED] ?: true,
             popupBlockingEnabled = prefs[Keys.POPUP_BLOCKING] ?: true,
+            redirectBlockMode = prefs[Keys.REDIRECT_BLOCK_MODE]?.let {
+                runCatching { RedirectBlockMode.valueOf(it) }.getOrNull()
+            } ?: RedirectBlockMode.ASK,
             autoDarkWebsites = prefs[Keys.AUTO_DARK_WEBSITES] ?: true,
             showTopBar = prefs[Keys.SHOW_TOP_BAR] ?: true,
             showBottomBar = prefs[Keys.SHOW_BOTTOM_BAR] ?: true,
+            autoShowBarsOnScroll = prefs[Keys.AUTO_SHOW_BARS_ON_SCROLL] ?: false,
             floatingOrbXFraction = (prefs[Keys.FLOATING_ORB_X] ?: 0.94f).coerceIn(0f, 1f),
             floatingOrbYFraction = (prefs[Keys.FLOATING_ORB_Y] ?: 0.88f).coerceIn(0f, 1f),
             textZoomPercent = (prefs[Keys.TEXT_ZOOM] ?: 100).coerceIn(75, 200),
@@ -265,6 +279,10 @@ class BrowserPreferences(private val context: Context) {
         }
     }
 
+    suspend fun setRedirectBlockMode(mode: RedirectBlockMode) {
+        context.novaDataStore.edit { it[Keys.REDIRECT_BLOCK_MODE] = mode.name }
+    }
+
     suspend fun setShowBlockedAlerts(show: Boolean) {
         context.novaDataStore.edit { it[Keys.SHOW_BLOCKED_ALERTS] = show }
     }
@@ -279,6 +297,10 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setShowBottomBar(enabled: Boolean) {
         context.novaDataStore.edit { it[Keys.SHOW_BOTTOM_BAR] = enabled }
+    }
+
+    suspend fun setAutoShowBarsOnScroll(enabled: Boolean) {
+        context.novaDataStore.edit { it[Keys.AUTO_SHOW_BARS_ON_SCROLL] = enabled }
     }
 
     suspend fun setFloatingOrbPosition(xFraction: Float, yFraction: Float) {

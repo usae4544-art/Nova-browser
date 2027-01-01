@@ -23,6 +23,7 @@ import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.BrowserPreferences
 import com.example.data.preferences.BrowserSettings
 import com.example.data.preferences.PopupBlockMode
+import com.example.data.preferences.RedirectBlockMode
 import com.example.data.preferences.SearchEngine
 import com.example.data.repository.BrowserRepository
 import com.example.downloads.NovaDownloadManager
@@ -360,6 +361,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _pendingPopupPermission = MutableStateFlow<Pair<String, String>?>(null)
     val pendingPopupPermission: StateFlow<Pair<String, String>?> = _pendingPopupPermission.asStateFlow()
 
+    // Triple(tabId, targetUrl, targetHost) waiting for user Allow/Block in RedirectBlockMode.ASK
+    private val _pendingRedirectPermission = MutableStateFlow<Triple<String, String, String>?>(null)
+    val pendingRedirectPermission: StateFlow<Triple<String, String, String>?> = _pendingRedirectPermission.asStateFlow()
+
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
@@ -503,6 +508,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         webViewManager.attachCallbacks(
             TabWebEventCallbacks(
                 onPageStarted = { tabId, url ->
+                    if (url.equals("about:blank", ignoreCase = true)) return@TabWebEventCallbacks
                     updateTab(tabId) { tab ->
                         tab.copy(
                             url = url,
@@ -517,6 +523,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     }
                 },
                 onPageFinished = { tabId, url, title, canBack, canForward ->
+                    if (url.equals("about:blank", ignoreCase = true)) return@TabWebEventCallbacks
                     val current = _tabs.value.firstOrNull { it.id == tabId }
                     updateTab(tabId) { tab ->
                         tab.copy(
@@ -632,7 +639,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     emitMessage(message)
                 },
                 onScrollDirectionChanged = { hideBars ->
-                    if (!activeTab.value.isHome) {
+                    if (settings.value.autoShowBarsOnScroll && !activeTab.value.isHome) {
                         _barsHiddenByScroll.value = hideBars
                     } else {
                         _barsHiddenByScroll.value = false
@@ -722,6 +729,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     if (_pendingPopupPermission.value == null) {
                         val hostLabel = targetHost.ifBlank { UrlResolver.extractHost(targetUrl).removePrefix("www.") }
                         _pendingPopupPermission.value = targetUrl to hostLabel
+                    }
+                },
+                onRedirectPermissionRequested = { tabId, targetUrl, targetHost ->
+                    if (_pendingRedirectPermission.value == null) {
+                        val hostLabel = targetHost.ifBlank { UrlResolver.extractHost(targetUrl).removePrefix("www.") }
+                        _pendingRedirectPermission.value = Triple(tabId, targetUrl, hostLabel)
                     }
                 },
                 onMediaPlaybackChanged = { _, host, title, playing, positionMs, durationMs ->
@@ -915,7 +928,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 securityState = SecurityUtils.classifyUrlSecurity(resolved)
             )
         }
-        webViewManager.loadUrl(tab.id, resolved)
+        webViewManager.loadUrl(tab.id, resolved, clearOldFrameFirst = true)
     }
 
     fun navigateFromExternalIntent(url: String) {
@@ -1041,7 +1054,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             navigateActiveTab(resolvedCustomHome)
             return
         }
-        webViewManager.stopLoading(tab.id)
+        webViewManager.clearTabViewToBlank(tab.id)
         webViewManager.markHomeAnchor(tab.id)
         updateTab(tab.id) {
             it.copy(
@@ -2222,6 +2235,40 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _pendingPopupPermission.value = null
     }
 
+    fun setRedirectBlockMode(mode: RedirectBlockMode) = viewModelScope.launch {
+        repository.setRedirectBlockMode(mode)
+        _pendingRedirectPermission.value = null
+        val label = when (mode) {
+            RedirectBlockMode.ASK -> "Redirects set to Ask first"
+            RedirectBlockMode.ALWAYS_BLOCK -> "Redirects always blocked (no popup)"
+            RedirectBlockMode.OFF -> "Redirect blocker turned Off"
+        }
+        emitMessage(label)
+    }
+
+    fun allowPendingRedirect() {
+        val pending = _pendingRedirectPermission.value ?: return
+        _pendingRedirectPermission.value = null
+        val (tabId, targetUrl, host) = pending
+        webViewManager.allowRedirectHostForSession(host)
+        webViewManager.loadUrl(tabId, targetUrl)
+    }
+
+    fun denyPendingRedirect() {
+        val pending = _pendingRedirectPermission.value ?: return
+        _pendingRedirectPermission.value = null
+        webViewManager.denyRedirectHostForSession(pending.third)
+    }
+
+    fun alwaysBlockRedirects() {
+        _pendingRedirectPermission.value = null
+        setRedirectBlockMode(RedirectBlockMode.ALWAYS_BLOCK)
+    }
+
+    fun dismissPendingRedirectPrompt() {
+        _pendingRedirectPermission.value = null
+    }
+
     fun hasActiveBackgroundMedia(): Boolean {
         return settings.value.backgroundAudioMode != BackgroundAudioMode.NEVER &&
             webViewManager.hasActiveAllowedBackgroundMedia()
@@ -2234,6 +2281,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setShowBottomBar(enabled: Boolean) = viewModelScope.launch {
         repository.setShowBottomBar(enabled)
         _barsHiddenByScroll.value = false
+    }
+    fun setAutoShowBarsOnScroll(enabled: Boolean) = viewModelScope.launch {
+        repository.setAutoShowBarsOnScroll(enabled)
+        if (!enabled) _barsHiddenByScroll.value = false
+        emitMessage(if (enabled) "Auto-hide/show bars on scroll ON" else "Bars stay fixed on scroll")
     }
     fun setFloatingOrbPosition(xFraction: Float, yFraction: Float) = viewModelScope.launch {
         repository.setFloatingOrbPosition(xFraction, yFraction)

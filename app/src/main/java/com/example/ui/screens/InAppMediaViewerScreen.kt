@@ -145,73 +145,84 @@ private val TEXT_EXTENSIONS = setOf(
     "css", "scss", "sql", "sh", "bash", "gradle", "kts", "properties", "srt", "vtt", "svg"
 )
 
+private val IMAGE_FTYP_BRANDS = setOf(
+    "heic", "heix", "hevc", "hevx", "avif", "avis", "mif1", "msf1"
+)
+private val AUDIO_FTYP_BRANDS = setOf("m4a ", "m4b ", "m4p ")
+
+internal fun sniffViewerKindFromHeader(header: ByteArray, length: Int): InAppViewerKind? {
+    if (length < 12) return null
+    fun ascii(start: Int, len: Int): String =
+        String(header, start, len, Charsets.ISO_8859_1)
+
+    val b0 = header[0].toInt() and 0xFF
+    val b1 = header[1].toInt() and 0xFF
+    val b2 = header[2].toInt() and 0xFF
+    val b3 = header[3].toInt() and 0xFF
+
+    // ISO BMFF container: distinguish HEIC/AVIF images & M4A audio from MP4/MOV/M4V/3GP videos!
+    if (ascii(4, 4) == "ftyp") {
+        val brand = ascii(8, 4).lowercase(Locale.ROOT)
+        return when {
+            brand in AUDIO_FTYP_BRANDS -> InAppViewerKind.AUDIO
+            brand in IMAGE_FTYP_BRANDS -> InAppViewerKind.IMAGE
+            else -> InAppViewerKind.VIDEO
+        }
+    }
+    // Matroska / WebM
+    if (b0 == 0x1A && b1 == 0x45 && b2 == 0xDF && b3 == 0xA3) return InAppViewerKind.VIDEO
+    // FLV
+    if (b0 == 0x46 && b1 == 0x4C && b2 == 0x56) return InAppViewerKind.VIDEO
+    // AVI / WEBP / WAVE
+    if (ascii(0, 4) == "RIFF" && ascii(8, 4) == "AVI ") return InAppViewerKind.VIDEO
+    if (ascii(0, 4) == "RIFF" && ascii(8, 4) == "WAVE") return InAppViewerKind.AUDIO
+    if (ascii(0, 4) == "RIFF" && ascii(8, 4) == "WEBP") return InAppViewerKind.IMAGE
+    // PDF
+    if (ascii(0, 4) == "%PDF") return InAppViewerKind.PDF
+    // Images
+    if (b0 == 0xFF && b1 == 0xD8 && b2 == 0xFF) return InAppViewerKind.IMAGE
+    if (b0 == 0x89 && b1 == 0x50 && b2 == 0x4E && b3 == 0x47) return InAppViewerKind.IMAGE
+    if (ascii(0, 4) == "GIF8") return InAppViewerKind.IMAGE
+    // Audio
+    if (ascii(0, 3) == "ID3" || (b0 == 0xFF && (b1 and 0xE0) == 0xE0)) return InAppViewerKind.AUDIO
+    if (ascii(0, 4) == "fLaC" || ascii(0, 4) == "OggS") return InAppViewerKind.AUDIO
+    return null
+}
+
 fun detectInAppViewerKind(item: DownloadEntity): InAppViewerKind? {
     val name = item.fileName.lowercase(Locale.ROOT)
     val ext = name.substringAfterLast('.', missingDelimiterValue = "")
-    val mime = (NovaDownloadManager.resolveMimeFromFileName(item.fileName) ?: item.mimeType)
-        .lowercase(Locale.ROOT)
-        .substringBefore(';')
-        .trim()
+    if (ext == "apk" || ext == "apks" || ext == "xapk") return null
 
-    when {
-        ext == "apk" || ext == "apks" || ext == "xapk" -> return null
-        ext in VIDEO_EXTENSIONS || mime.startsWith("video/") -> return InAppViewerKind.VIDEO
-        ext in AUDIO_EXTENSIONS || mime.startsWith("audio/") -> return InAppViewerKind.AUDIO
-        ext in IMAGE_EXTENSIONS || mime.startsWith("image/") -> return InAppViewerKind.IMAGE
-        ext == "pdf" || mime == "application/pdf" -> return InAppViewerKind.PDF
-        ext in HTML_EXTENSIONS || mime == "text/html" || mime == "application/xhtml+xml" -> return InAppViewerKind.HTML
-        ext in TEXT_EXTENSIONS ||
-            mime.startsWith("text/") ||
-            mime == "application/json" ||
-            mime == "application/xml" ||
-            mime == "application/javascript" -> return InAppViewerKind.TEXT
-    }
-
-    // Fallback: sniff magic bytes so extension-less saved reels/videos (e.g. SaveVid.Net_...) still open in-app!
+    // Sniff magic bytes FIRST so mislabeled videos (.jpg/.webp or image/* MIME) ALWAYS open in the Video player!
     val file = File(item.filePath)
     if (file.exists() && file.isFile && file.length() >= 12L) {
         val header = ByteArray(16)
         val read = runCatching {
             FileInputStream(file).use { it.read(header) }
         }.getOrDefault(0)
-        if (read >= 12) {
-            fun ascii(start: Int, len: Int): String =
-                String(header, start, len, Charsets.ISO_8859_1)
-
-            val b0 = header[0].toInt() and 0xFF
-            val b1 = header[1].toInt() and 0xFF
-            val b2 = header[2].toInt() and 0xFF
-            val b3 = header[3].toInt() and 0xFF
-
-            // ISO BMFF container (MP4/MOV/M4V/M4A/3GP)
-            if (ascii(4, 4) == "ftyp") {
-                val brand = ascii(8, 4)
-                return if (brand == "M4A " || brand == "M4B " || brand == "M4P ") {
-                    InAppViewerKind.AUDIO
-                } else {
-                    InAppViewerKind.VIDEO
-                }
-            }
-            // Matroska / WebM
-            if (b0 == 0x1A && b1 == 0x45 && b2 == 0xDF && b3 == 0xA3) return InAppViewerKind.VIDEO
-            // FLV
-            if (b0 == 0x46 && b1 == 0x4C && b2 == 0x56) return InAppViewerKind.VIDEO
-            // PDF
-            if (ascii(0, 4) == "%PDF") return InAppViewerKind.PDF
-            // Images
-            if (b0 == 0xFF && b1 == 0xD8 && b2 == 0xFF) return InAppViewerKind.IMAGE
-            if (b0 == 0x89 && b1 == 0x50 && b2 == 0x4E && b3 == 0x47) return InAppViewerKind.IMAGE
-            if (ascii(0, 4) == "GIF8") return InAppViewerKind.IMAGE
-            if (ascii(0, 4) == "RIFF" && ascii(8, 4) == "WEBP") return InAppViewerKind.IMAGE
-            if (ascii(0, 4) == "RIFF" && ascii(8, 4) == "AVI ") return InAppViewerKind.VIDEO
-            if (ascii(0, 4) == "RIFF" && ascii(8, 4) == "WAVE") return InAppViewerKind.AUDIO
-            // Audio
-            if (ascii(0, 3) == "ID3" || (b0 == 0xFF && (b1 and 0xE0) == 0xE0)) return InAppViewerKind.AUDIO
-            if (ascii(0, 4) == "fLaC" || ascii(0, 4) == "OggS") return InAppViewerKind.AUDIO
-        }
+        val sniffed = sniffViewerKindFromHeader(header, read)
+        if (sniffed != null) return sniffed
     }
 
-    return null
+    val mime = (NovaDownloadManager.resolveMimeFromFileName(item.fileName) ?: item.mimeType)
+        .lowercase(Locale.ROOT)
+        .substringBefore(';')
+        .trim()
+
+    return when {
+        ext in VIDEO_EXTENSIONS || mime.startsWith("video/") -> InAppViewerKind.VIDEO
+        ext in AUDIO_EXTENSIONS || mime.startsWith("audio/") -> InAppViewerKind.AUDIO
+        ext in IMAGE_EXTENSIONS || mime.startsWith("image/") -> InAppViewerKind.IMAGE
+        ext == "pdf" || mime == "application/pdf" -> InAppViewerKind.PDF
+        ext in HTML_EXTENSIONS || mime == "text/html" || mime == "application/xhtml+xml" -> InAppViewerKind.HTML
+        ext in TEXT_EXTENSIONS ||
+            mime.startsWith("text/") ||
+            mime == "application/json" ||
+            mime == "application/xml" ||
+            mime == "application/javascript" -> InAppViewerKind.TEXT
+        else -> null
+    }
 }
 
 private val SPEED_OPTIONS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)

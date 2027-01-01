@@ -121,6 +121,7 @@ import com.example.data.local.SiteNotificationRuleEntity
 import com.example.data.preferences.BackgroundAudioMode
 import com.example.data.preferences.BrowserSettings
 import com.example.data.preferences.PopupBlockMode
+import com.example.data.preferences.RedirectBlockMode
 import com.example.data.preferences.SearchEngine
 import com.example.engine.BuiltInExtension
 import com.example.engine.ChromiumEngineInfo
@@ -153,6 +154,7 @@ fun SettingsScreen(
     onSetAutoDarkWebsites: (Boolean) -> Unit,
     onSetShowTopBar: (Boolean) -> Unit,
     onSetShowBottomBar: (Boolean) -> Unit,
+    onSetAutoShowBarsOnScroll: (Boolean) -> Unit = {},
     onSetTextZoom: (Int) -> Unit,
     onSetAdBlock: (Boolean) -> Unit,
     onSetHttpsOnly: (Boolean) -> Unit,
@@ -167,6 +169,7 @@ fun SettingsScreen(
     onSetJavaScript: (Boolean) -> Unit,
     onSetPopupBlocking: (Boolean) -> Unit,
     onSetPopupBlockMode: (PopupBlockMode) -> Unit = { mode -> onSetPopupBlocking(mode != PopupBlockMode.OFF) },
+    onSetRedirectBlockMode: (RedirectBlockMode) -> Unit = {},
     onSetShowBlockedAlerts: (Boolean) -> Unit = {},
     onSetAllowCamera: (Boolean) -> Unit,
     onSetAllowMic: (Boolean) -> Unit,
@@ -563,10 +566,18 @@ fun SettingsScreen(
                             InsetDivider()
                             SettingsToggleRow(
                                 title = "Bottom Navigation Dock",
-                                subtitle = "Quick thumb controls & corner menu",
+                                subtitle = "Quick thumb controls & floating orb",
                                 checked = settings.showBottomBar,
                                 onCheckedChange = onSetShowBottomBar,
                                 switchTestTag = "settings_show_bottom_bar_switch"
+                            )
+                            InsetDivider()
+                            SettingsToggleRow(
+                                title = "Auto-Show/Hide Bars on Scroll",
+                                subtitle = "Off keeps bars fixed even when scrolling up",
+                                checked = settings.autoShowBarsOnScroll,
+                                onCheckedChange = onSetAutoShowBarsOnScroll,
+                                switchTestTag = "settings_auto_scroll_bars_switch"
                             )
                             InsetDivider()
                             SettingsToggleRow(
@@ -808,8 +819,8 @@ fun SettingsScreen(
                             )
                             InsetDivider()
                             SettingsToggleRow(
-                                title = "Data Saver (Block Images)",
-                                subtitle = "Skip images for faster loading & less data",
+                                title = "Data Saver (Hide Images)",
+                                subtitle = "Turn Off so all photos & media load normally",
                                 checked = settings.blockImagesEnabled,
                                 onCheckedChange = onSetBlockImages,
                                 switchTestTag = "settings_data_saver_switch"
@@ -844,7 +855,7 @@ fun SettingsScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "Pop-ups & Redirects",
+                            text = "Pop-ups",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -872,6 +883,34 @@ fun SettingsScreen(
                                 )
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = "Site Redirects",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        SegmentedControlRow(
+                            options = listOf(
+                                RedirectBlockMode.ASK to "Ask",
+                                RedirectBlockMode.ALWAYS_BLOCK to "Always",
+                                RedirectBlockMode.OFF to "Off"
+                            ),
+                            selected = settings.redirectBlockMode,
+                            accent = primaryAccent,
+                            testTagPrefix = "redirect_mode_",
+                            onSelect = onSetRedirectBlockMode
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = when (settings.redirectBlockMode) {
+                                RedirectBlockMode.ASK -> "Asks before a site redirects you to another domain."
+                                RedirectBlockMode.ALWAYS_BLOCK -> "Silently blocks cross-site redirects — zero popups."
+                                RedirectBlockMode.OFF -> "Redirects open normally without asking."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
 
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(

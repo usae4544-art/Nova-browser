@@ -286,9 +286,10 @@ fun BrowserMainScreen(
     )
 
     var expandCompactScrolledBars by remember(activeTab.id, barsHiddenByScroll) { mutableStateOf(false) }
+    val scrollHideActive = settings.autoShowBarsOnScroll && barsHiddenByScroll
     val barsVisible = !isFullscreenMode &&
         fullscreenVideoView == null &&
-        (activeTab.isHome || !barsHiddenByScroll || expandCompactScrolledBars || isOmniboxFocused || findInPage.isActive)
+        (activeTab.isHome || !scrollHideActive || expandCompactScrolledBars || isOmniboxFocused || findInPage.isActive)
 
     // Hide the duplicate top omnibox on NOVA Home (Home has its own hero search capsule).
     // Always show it on live websites, when focused, or during Find-in-Page.

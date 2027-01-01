@@ -1455,3 +1455,79 @@ fun PopupAskBar(
         }
     }
 }
+
+@Composable
+fun RedirectAskBar(
+    host: String,
+    url: String,
+    onBlockOnce: () -> Unit,
+    onAllowOnce: () -> Unit,
+    onAlwaysBlockAll: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val glass = LocalNovaGlassColors.current
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(14.dp),
+        strong = true,
+        accentBorder = true,
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 460.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Allow Site Redirect?",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = "Redirecting to ${host.ifBlank { url }}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedButton(
+                    onClick = onBlockOnce,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Block", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onAllowOnce,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Allow", maxLines = 1)
+                }
+                Button(
+                    onClick = onAlwaysBlockAll,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Always", maxLines = 1)
+                }
+            }
+        }
+    }
+}
+

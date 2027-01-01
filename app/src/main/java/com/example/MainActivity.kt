@@ -74,6 +74,7 @@ import com.example.ui.screens.AdBlockDashboardScreen
 import com.example.ui.screens.AppUpdateLiquidGlassDialog
 import com.example.ui.screens.BackgroundAudioAskBar
 import com.example.ui.screens.PopupAskBar
+import com.example.ui.screens.RedirectAskBar
 import com.example.ui.screens.BookmarksScreen
 import com.example.ui.screens.BrowserMainScreen
 import com.example.ui.screens.BrowserMenuOverlay
@@ -211,6 +212,7 @@ fun NovaBrowserApp(
     val activeInAppMedia by viewModel.activeInAppMedia.collectAsStateWithLifecycle()
     val pendingBackgroundAudioHost by viewModel.pendingBackgroundAudioHost.collectAsStateWithLifecycle()
     val pendingPopupPermission by viewModel.pendingPopupPermission.collectAsStateWithLifecycle()
+    val pendingRedirectPermission by viewModel.pendingRedirectPermission.collectAsStateWithLifecycle()
     val updateDownload by viewModel.updateDownloadEntity.collectAsStateWithLifecycle()
     val homeAdDismissed by viewModel.homeAdBannerDismissed.collectAsStateWithLifecycle()
     val homeAdController = remember { NovaHomeAdController(NovaAdSlot.BANNER_320X50) }
@@ -807,6 +809,7 @@ fun NovaBrowserApp(
                                 viewModel.setShowBottomBar(show)
                                 viewModel.emitMessage(if (show) "Bottom Floating Dock shown" else "Bottom Floating Dock hidden")
                             },
+                            onSetAutoShowBarsOnScroll = viewModel::setAutoShowBarsOnScroll,
                             onSetTextZoom = viewModel::setTextZoomPercent,
                             onSetAdBlock = { enabled ->
                                 viewModel.setAdBlockEnabled(enabled)
@@ -827,6 +830,7 @@ fun NovaBrowserApp(
                             onSetJavaScript = viewModel::setJavaScriptEnabled,
                             onSetPopupBlocking = viewModel::setPopupBlockingEnabled,
                             onSetPopupBlockMode = viewModel::setPopupBlockMode,
+                            onSetRedirectBlockMode = viewModel::setRedirectBlockMode,
                             onSetShowBlockedAlerts = viewModel::setShowBlockedAlerts,
                             onSetAllowCamera = viewModel::setAllowCameraSites,
                             onSetAllowMic = viewModel::setAllowMicSites,
@@ -1164,7 +1168,25 @@ fun NovaBrowserApp(
             }
             if (activeOverlay == BrowserOverlay.None && !isIncognitoVaultLocked) {
                 val popupPrompt = pendingPopupPermission
-                if (popupPrompt != null) {
+                val redirectPrompt = pendingRedirectPermission
+                if (redirectPrompt != null) {
+                    RedirectAskBar(
+                        host = redirectPrompt.third,
+                        url = redirectPrompt.second,
+                        onBlockOnce = viewModel::denyPendingRedirect,
+                        onAllowOnce = viewModel::allowPendingRedirect,
+                        onAlwaysBlockAll = viewModel::alwaysBlockRedirects,
+                        onDismiss = viewModel::dismissPendingRedirectPrompt,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                bottom = if (isFullscreen || !settings.showBottomBar) 16.dp else 88.dp
+                            )
+                    )
+                } else if (popupPrompt != null) {
                     PopupAskBar(
                         host = popupPrompt.second,
                         url = popupPrompt.first,

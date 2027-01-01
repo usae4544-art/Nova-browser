@@ -521,9 +521,9 @@ fun BrowserMenuOverlay(
                         modifier = Modifier.weight(1f)
                     )
                     GlassPillChip(
-                        label = if (blockImagesEnabled) "Data Saver: On" else "Data Saver: Off",
+                        label = if (blockImagesEnabled) "Images: Off" else "Images: On",
                         icon = Icons.Rounded.DataSaverOn,
-                        active = blockImagesEnabled,
+                        active = !blockImagesEnabled,
                         onClick = onToggleBlockImages,
                         testTagName = "menu_toggle_data_saver",
                         modifier = Modifier.weight(1f)
