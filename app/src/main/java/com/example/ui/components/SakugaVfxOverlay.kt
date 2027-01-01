@@ -70,27 +70,27 @@ data class SakugaPalette(
     companion object {
         fun forTheme(isDark: Boolean, isIncognito: Boolean): SakugaPalette = when {
             isIncognito -> SakugaPalette(
-                fill = Color(0xFF1C1C20),
-                shade = Color(0xFF2C2C32),
+                fill = Color(0xFF18181B),
+                shade = Color(0xFF27272A),
                 line = Color(0xFFE4E4E7),
                 accent = IncognitoAccent,
                 sparkleFill = Color(0xFFFAFAFA),
                 isDark = true
             )
             isDark -> SakugaPalette(
-                fill = Color(0xFF16161C),
-                shade = Color(0xFF0E0E12),
+                fill = Color(0xFF18181B),
+                shade = Color(0xFF09090B),
                 line = ElectricCyan,
-                accent = Color(0xFF60A5FA),
-                sparkleFill = Color(0xFFF5F5F7),
+                accent = Color(0xFFA1A1AA),
+                sparkleFill = Color(0xFFFAFAFA),
                 isDark = true
             )
             else -> SakugaPalette(
                 fill = Color(0xFFFFFFFF),
                 shade = Color(0xFFE4E4E7),
-                line = Color(0xFF0A66E6),
-                accent = Color(0xFF2563EB),
-                sparkleFill = Color(0xFFFFFFFF),
+                line = Color(0xFF09090B),
+                accent = Color(0xFF52525B),
+                sparkleFill = Color(0xFFFAFAFA),
                 isDark = false
             )
         }

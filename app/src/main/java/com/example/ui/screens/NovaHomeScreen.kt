@@ -390,46 +390,46 @@ fun NovaHomeScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // ─── 3. Flagship Single Hero Search Capsule (Clean Icons!) ───
-            val searchShape = RoundedCornerShape(28.dp)
+            // ─── 3. Clean shadcn/ui Hero Search Input ───
+            val searchShape = RoundedCornerShape(14.dp)
             val searchBorderColor = if (searchFocused) {
-                (if (isIncognito) IncognitoAccent else MaterialTheme.colorScheme.primary).copy(alpha = 0.72f)
+                MaterialTheme.colorScheme.primary
             } else {
-                glass.glassBorderTop
+                MaterialTheme.colorScheme.outline
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(54.dp)
                     .shadow(
-                        elevation = if (glass.isDark) 0.dp else if (searchFocused) 6.dp else 3.dp,
+                        elevation = if (glass.isDark) 0.dp else 1.dp,
                         shape = searchShape,
-                        ambientColor = Color.Black.copy(alpha = 0.06f),
-                        spotColor = Color.Black.copy(alpha = 0.08f)
+                        ambientColor = Color.Black.copy(alpha = 0.04f),
+                        spotColor = Color.Black.copy(alpha = 0.06f)
                     )
                     .clip(searchShape)
                     .background(glass.glassSurface)
                     .border(
-                        width = if (searchFocused) 1.35.dp else 0.95.dp,
+                        width = if (searchFocused) 1.5.dp else 1.dp,
                         color = searchBorderColor,
                         shape = searchShape
                     )
                     .padding(start = 10.dp, end = 8.dp)
             ) {
-                // Crisp tinted circular search icon badge
+                // Clean muted shadcn search icon container
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(secondaryAccent.copy(alpha = if (glass.isDark) 0.14f else 0.10f))
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = if (isIncognito) IncognitoAccent else secondaryAccent,
-                        modifier = Modifier.size(19.dp)
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 

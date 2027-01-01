@@ -142,8 +142,7 @@ fun Modifier.consumeAllTouches(): Modifier = pointerInput(Unit) {
 }
 
 /**
- * Clean, zero-lag studio-light backdrop for Obsidian Dark, Matte Carbon Incognito & Editorial Light modes.
- * Zero purple/neon AI blobs — subtle overhead monochrome luminance only, cached via drawWithCache.
+ * Pure shadcn/ui + DaisyUI canvas background (zero gradients, zero blur, zero lag).
  */
 @Composable
 fun NovaWallpaperBackground(
@@ -151,49 +150,24 @@ fun NovaWallpaperBackground(
     modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") backdropBlur: Dp = 0.dp
 ) {
-    val glass = LocalNovaGlassColors.current
+    val bgColor = when {
+        isIncognito -> Color(0xFF050506)
+        else -> MaterialTheme.colorScheme.background
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
-            .drawWithCache {
-                val w = size.width
-                val h = size.height
-                val baseBrush = when {
-                    isIncognito -> Brush.verticalGradient(
-                        listOf(Color(0xFF0E0E10), Color(0xFF070708), Color(0xFF09090B))
-                    )
-                    glass.isDark -> Brush.verticalGradient(
-                        listOf(Color(0xFF131317), Color(0xFF0B0B0D), Color(0xFF0D0D10))
-                    )
-                    else -> Brush.verticalGradient(
-                        listOf(Color(0xFFFAFAFC), Color(0xFFF5F5F7), Color(0xFFF0F0F4))
-                    )
-                }
-                // Whisper-subtle neutral top studio sheen (like real anodized glass, NOT neon!)
-                val topSheen = Brush.radialGradient(
-                    colors = when {
-                        isIncognito -> listOf(Color(0x12FFFFFF), Color.Transparent)
-                        glass.isDark -> listOf(Color(0x14FFFFFF), Color(0x06FFFFFF), Color.Transparent)
-                        else -> listOf(Color(0xFFFFFFFF), Color.Transparent)
-                    },
-                    center = Offset(w * 0.5f, -h * 0.08f),
-                    radius = w * 1.15f
-                )
-                onDrawBehind {
-                    drawRect(brush = baseBrush)
-                    drawRect(brush = topSheen)
-                }
-            }
+            .background(bgColor)
     )
 }
 
 /**
- * Clean architectural glass card with crisp neutral hairline border and subtle overhead highlight.
+ * shadcn/ui Card primitive: flat crisp surface, exact 1dp zinc border, minimal subtle shadow on light theme.
  */
 @Composable
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(18.dp),
+    shape: Shape = RoundedCornerShape(14.dp),
     strong: Boolean = false,
     accentBorder: Boolean = false,
     elevation: Dp = 1.dp,
@@ -201,10 +175,10 @@ fun LiquidGlassSurface(
 ) {
     val glass = LocalNovaGlassColors.current
     val fillColor = if (strong) glass.glassSurfaceStrong else glass.glassSurface
-    val effectiveElevation = if (glass.isDark) 0.dp else minOf(elevation + 1.dp, 3.dp)
+    val effectiveElevation = if (glass.isDark) 0.dp else minOf(elevation, 1.dp)
     val borderColor = when {
-        accentBorder -> glass.accentStart.copy(alpha = if (glass.isDark) 0.45f else 0.38f)
-        glass.isDark -> Color.White.copy(alpha = 0.11f)
+        accentBorder -> if (glass.isDark) Color(0xFF52525B) else Color(0xFF09090B).copy(alpha = 0.35f)
+        glass.isDark -> Color(0xFF27272A)
         else -> Color(0xFFE4E4E7)
     }
 
@@ -216,7 +190,7 @@ fun LiquidGlassSurface(
                         elevation = effectiveElevation,
                         shape = shape,
                         ambientColor = Color.Black.copy(alpha = 0.04f),
-                        spotColor = Color.Black.copy(alpha = 0.07f)
+                        spotColor = Color.Black.copy(alpha = 0.06f)
                     )
                 } else {
                     Modifier
@@ -224,24 +198,8 @@ fun LiquidGlassSurface(
             )
             .clip(shape)
             .background(fillColor)
-            .drawWithCache {
-                val topRimColor = if (glass.isDark) {
-                    Color.White.copy(alpha = 0.09f)
-                } else {
-                    Color.White.copy(alpha = 0.90f)
-                }
-                onDrawWithContent {
-                    drawContent()
-                    drawLine(
-                        color = topRimColor,
-                        start = Offset(x = size.width * 0.06f, y = 1f),
-                        end = Offset(x = size.width * 0.94f, y = 1f),
-                        strokeWidth = 1.2f
-                    )
-                }
-            }
             .border(
-                width = 0.85.dp,
+                width = 1.dp,
                 color = borderColor,
                 shape = shape
             ),
@@ -250,7 +208,7 @@ fun LiquidGlassSurface(
 }
 
 /**
- * Clean floating pill container with crisp neutral hairline border and soft elevation.
+ * shadcn/ui + DaisyUI floating pill toolbar with crisp 1dp zinc hairline border.
  */
 @Composable
 fun IphoneLiquidGlassPill(
@@ -261,35 +219,23 @@ fun IphoneLiquidGlassPill(
     val glass = LocalNovaGlassColors.current
     val pillShape = RoundedCornerShape(50)
     val borderColor = when {
-        accentGlow -> glass.accentStart.copy(alpha = if (glass.isDark) 0.40f else 0.34f)
-        glass.isDark -> Color.White.copy(alpha = 0.14f)
-        else -> Color(0xFFE2E2E7)
+        accentGlow -> if (glass.isDark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)
+        glass.isDark -> Color(0xFF27272A)
+        else -> Color(0xFFE4E4E7)
     }
 
     Box(
         modifier = modifier
             .shadow(
-                elevation = if (glass.isDark) 6.dp else 4.dp,
+                elevation = if (glass.isDark) 4.dp else 3.dp,
                 shape = pillShape,
-                ambientColor = Color.Black.copy(alpha = if (glass.isDark) 0.35f else 0.06f),
-                spotColor = Color.Black.copy(alpha = if (glass.isDark) 0.42f else 0.10f)
+                ambientColor = Color.Black.copy(alpha = if (glass.isDark) 0.32f else 0.05f),
+                spotColor = Color.Black.copy(alpha = if (glass.isDark) 0.38f else 0.08f)
             )
             .clip(pillShape)
             .background(glass.glassSurfaceStrong)
-            .drawWithCache {
-                val topRim = if (glass.isDark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.95f)
-                onDrawWithContent {
-                    drawContent()
-                    drawLine(
-                        color = topRim,
-                        start = Offset(x = size.width * 0.14f, y = 1f),
-                        end = Offset(x = size.width * 0.86f, y = 1f),
-                        strokeWidth = 1.2f
-                    )
-                }
-            }
             .border(
-                width = 0.9.dp,
+                width = 1.dp,
                 color = borderColor,
                 shape = pillShape
             ),
@@ -305,9 +251,7 @@ data class LiquidSegmentTab(
 )
 
 /**
- * Authentic iPhone iOS 26 gliding Liquid Lens segmented tab bar:
- * A frosted magnifying glass lens stretches softly with horizontal velocity between tabs,
- * settles with an underdamped spring bounce, and triggers crisp Sakuga sparkles on selection.
+ * Authentic shadcn/ui <TabsList> segmented control: muted track with crisp gliding active pill.
  */
 @Composable
 fun LiquidGlassSegmentedTabs(
@@ -336,30 +280,37 @@ fun LiquidGlassSegmentedTabs(
         label = "liquid_lens_w"
     )
 
-    IphoneLiquidGlassPill(
-        accentGlow = accentGlow,
+    val trackShape = RoundedCornerShape(10.dp)
+    val trackBg = if (glass.isDark) Color(0xFF18181B) else Color(0xFFF4F4F5)
+    val activeBg = if (glass.isDark) Color(0xFF09090B) else Color(0xFFFFFFFF)
+    val activeBorder = if (glass.isDark) Color(0xFF3F3F46) else Color(0xFFE4E4E7)
+
+    Box(
         modifier = modifier
+            .clip(trackShape)
+            .background(trackBg)
+            .border(1.dp, if (glass.isDark) Color(0xFF27272A) else Color(0xFFE4E4E7), trackShape)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(4.dp)
+                .padding(3.dp)
         ) {
             if (lensW > 2f) {
                 Box(modifier = Modifier.matchParentSize()) {
                     val lensWidthDp = with(density) { lensW.toDp() }
-                    val pillShape = RoundedCornerShape(50)
+                    val itemShape = RoundedCornerShape(8.dp)
                     Box(
                         modifier = Modifier
                             .offset { IntOffset(lensX.roundToInt(), 0) }
                             .width(lensWidthDp)
                             .fillMaxHeight()
-                            .clip(pillShape)
-                            .background(glass.chipActiveBg)
+                            .clip(itemShape)
+                            .background(activeBg)
                             .border(
-                                width = 0.85.dp,
-                                color = glass.accentStart.copy(alpha = if (glass.isDark) 0.42f else 0.34f),
-                                shape = pillShape
+                                width = 1.dp,
+                                color = activeBorder,
+                                shape = itemShape
                             )
                     )
                 }
@@ -582,21 +533,41 @@ fun GlassPillChip(
 ) {
     val glass = LocalNovaGlassColors.current
     val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(10.dp)
     val tagModifier = if (testTagName != null) Modifier.testTag(testTagName) else Modifier
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val sakugaVfx = LocalSakugaVfx.current
     var centerInRoot by remember { mutableStateOf(Offset.Zero) }
     val chipScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.90f else 1f,
+        targetValue = if (isPressed) 0.94f else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
         ),
         label = "chip_press_scale"
     )
-    val (chipSquashX, chipSquashY) = sakugaSquashScale(chipScale, wideFactor = 0.52f)
+    val (chipSquashX, chipSquashY) = sakugaSquashScale(chipScale, wideFactor = 0.25f)
+
+    val chipBg = if (active) {
+        MaterialTheme.colorScheme.primary
+    } else if (glass.isDark) {
+        Color(0xFF18181B)
+    } else {
+        Color(0xFFFFFFFF)
+    }
+    val chipFg = if (active) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val chipBorder = if (active) {
+        MaterialTheme.colorScheme.primary
+    } else if (glass.isDark) {
+        Color(0xFF27272A)
+    } else {
+        Color(0xFFE4E4E7)
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -612,35 +583,29 @@ fun GlassPillChip(
             }
             .defaultMinSize(minHeight = 40.dp)
             .clip(shape)
-            .background(
-                if (active) glass.chipActiveBg else MaterialTheme.colorScheme.surfaceVariant
-            )
+            .background(chipBg)
             .border(
-                width = 0.85.dp,
-                color = if (active) {
-                    glass.accentStart.copy(alpha = if (glass.isDark) 0.52f else 0.44f)
-                } else {
-                    glass.glassBorderTop
-                },
+                width = 1.dp,
+                color = chipBorder,
                 shape = shape
             )
             .clickable(
                 role = Role.Button,
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true, color = glass.accentStart),
+                indication = ripple(bounded = true, color = chipFg.copy(alpha = 0.2f)),
                 onClick = {
                     sakugaVfx?.triggerChipAccent(centerInRoot)
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClick()
                 }
             )
-            .padding(horizontal = 14.dp, vertical = 9.dp)
+            .padding(horizontal = 12.dp, vertical = 9.dp)
     ) {
         if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (active) glass.accentStart else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = chipFg,
                 modifier = Modifier.size(16.dp)
             )
         }
@@ -649,8 +614,9 @@ fun GlassPillChip(
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
             ),
-            color = if (active) glass.accentStart else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
+            color = chipFg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

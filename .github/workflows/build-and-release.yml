@@ -112,6 +112,8 @@ jobs:
             RELEASE_TITLE="Nova Browser v1.0.24 (Draggable Orb, Aurora Dark & Light UI, Cookies & Privacy Suite)"
           elif [ "$TAG_NAME" = "v1.0.25" ]; then
             RELEASE_TITLE="Nova Browser v1.0.25 (Clean Flagship UI — Zero Purple, Obsidian Dark & Editorial Light)"
+          elif [ "$TAG_NAME" = "v1.0.26" ]; then
+            RELEASE_TITLE="Nova Browser v1.0.26 (shadcn/ui + DaisyUI Zinc Design & Clean Floating Button)"
           else
             RELEASE_TITLE="Nova Browser ${TAG_NAME}"
           fi

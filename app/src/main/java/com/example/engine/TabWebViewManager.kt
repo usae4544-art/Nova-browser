@@ -1298,7 +1298,7 @@ class TabWebViewManager(
     @Suppress("DEPRECATION")
     private fun applyDarkModeToWebView(webView: WebView, darkEnabled: Boolean) {
         webView.setBackgroundColor(
-            if (darkEnabled) android.graphics.Color.parseColor("#0B0B0D")
+            if (darkEnabled) android.graphics.Color.parseColor("#09090B")
             else android.graphics.Color.WHITE
         )
 

@@ -1117,17 +1117,18 @@ private fun IphoneFloatingLiquidDock(
     val lensHeightLift = 1f + (stretchPx / with(density) { 80.dp.toPx() }).coerceIn(0f, 0.08f)
 
     IphoneLiquidGlassPill(
-        accentGlow = true,
+        accentGlow = false,
         modifier = Modifier
             .widthIn(min = 216.dp, max = 324.dp)
             .testTag("iphone_liquid_glass_dock")
     ) {
-        val dockPrimary = if (isIncognito) IncognitoAccent else glass.accentStart
-        val dockSecondary = if (isIncognito) Color(0xFF71717A) else glass.accentEnd
+        val dockPrimary = if (isIncognito) IncognitoAccent else MaterialTheme.colorScheme.onSurface
+        val activeLensBg = if (glass.isDark) Color(0xFF27272A) else Color(0xFFF4F4F5)
+        val activeLensBorder = if (glass.isDark) Color(0xFF3F3F46) else Color(0xFFE4E4E7)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .padding(horizontal = 8.dp, vertical = 5.dp)
         ) {
             if (lensW > 2f) {
                 val lensWidthDp = with(density) { (lensW + stretchPx).toDp() }
@@ -1138,25 +1139,13 @@ private fun IphoneFloatingLiquidDock(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
                             .offset { IntOffset((lensX - stretchLeft).roundToInt(), 0) }
-                            .size(width = lensWidthDp, height = 42.dp)
+                            .size(width = lensWidthDp, height = 40.dp)
                             .graphicsLayer { scaleY = lensHeightLift }
                             .clip(RoundedCornerShape(50))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(
-                                        dockPrimary.copy(alpha = if (glass.isDark) 0.26f else 0.16f),
-                                        dockSecondary.copy(alpha = if (glass.isDark) 0.18f else 0.10f)
-                                    )
-                                )
-                            )
+                            .background(activeLensBg)
                             .border(
-                                width = 0.9.dp,
-                                brush = Brush.linearGradient(
-                                    listOf(
-                                        dockPrimary.copy(alpha = if (glass.isDark) 0.62f else 0.48f),
-                                        dockSecondary.copy(alpha = if (glass.isDark) 0.45f else 0.34f)
-                                    )
-                                ),
+                                width = 1.dp,
+                                color = activeLensBorder,
                                 shape = RoundedCornerShape(50)
                             )
                     )
@@ -1321,44 +1310,56 @@ private fun DraggableFloatingGlassOrb(
     }
 
     val liquidSpring = spring<androidx.compose.ui.unit.Dp>(
-        dampingRatio = 0.64f,
-        stiffness = 380f
+        dampingRatio = 0.80f,
+        stiffness = 440f
     )
     val orbWidth by animateDpAsState(
-        targetValue = if (isIdle && !isDragging) 36.dp else 94.dp,
+        targetValue = if (isIdle && !isDragging) 42.dp else 96.dp,
         animationSpec = liquidSpring,
         label = "floating_orb_width"
     )
     val orbHeight by animateDpAsState(
-        targetValue = if (isIdle && !isDragging) 36.dp else 44.dp,
+        targetValue = 42.dp,
         animationSpec = liquidSpring,
         label = "floating_orb_height"
     )
     val orbAlpha by animateFloatAsState(
         targetValue = when {
             isDragging -> 1.0f
-            isIdle -> 0.58f
-            else -> 0.96f
+            isIdle -> 0.88f
+            else -> 1.0f
         },
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "floating_orb_alpha"
     )
     val orbScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.12f else 1.0f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = 420f),
+        targetValue = if (isDragging) 1.08f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
         label = "floating_orb_scale"
     )
 
     val statusTopDp = WindowInsets.statusBars.union(WindowInsets.captionBar)
         .asPaddingValues()
         .calculateTopPadding()
-    val edgeMarginPx = with(density) { 10.dp.toPx() }
+    val edgeMarginPx = with(density) { 12.dp.toPx() }
     val safeTopPx = with(density) { (statusTopDp + 10.dp).toPx() }
-    val safeBottomPx = with(density) { 12.dp.toPx() } +
+    val safeBottomPx = with(density) { 14.dp.toPx() } +
         WindowInsets.navigationBars.getBottom(density).toFloat()
 
-    val accentStart = if (isIncognito) IncognitoAccent else glass.accentStart
-    val accentEnd = glass.accentEnd
+    val surfaceColor = when {
+        isIncognito -> Color(0xFF18181B)
+        glass.isDark -> Color(0xFF18181B)
+        else -> Color(0xFFFFFFFF)
+    }
+    val borderColor = when {
+        isDragging && glass.isDark -> Color(0xFF71717A)
+        isDragging -> Color(0xFF09090B)
+        glass.isDark -> Color(0xFF3F3F46)
+        else -> Color(0xFFD4D4D8)
+    }
+    val iconColor = if (glass.isDark) Color(0xFFFAFAFA) else Color(0xFF09090B)
+    val mutedIconColor = if (glass.isDark) Color(0xFFA1A1AA) else Color(0xFF52525B)
+    val dividerColor = if (glass.isDark) Color(0xFF27272A) else Color(0xFFE4E4E7)
 
     BoxWithConstraints(modifier = modifier) {
         val containerW = with(density) { maxWidth.toPx() }
@@ -1385,13 +1386,6 @@ private fun DraggableFloatingGlassOrb(
         val centerY = minCenterY + spanY * yFraction
 
         val pillShape = CircleShape
-        val borderBrush = Brush.linearGradient(
-            listOf(
-                accentStart.copy(alpha = if (isIdle) 0.72f else 0.90f),
-                if (glass.isDark) Color.White.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.98f),
-                accentEnd.copy(alpha = if (isIdle) 0.60f else 0.80f)
-            )
-        )
 
         Box(
             contentAlignment = Alignment.Center,
@@ -1405,34 +1399,16 @@ private fun DraggableFloatingGlassOrb(
                     alpha = orbAlpha
                 }
                 .shadow(
-                    elevation = if (isDragging) 10.dp else if (isIdle) 3.dp else 6.dp,
+                    elevation = if (isDragging) 8.dp else 4.dp,
                     shape = pillShape,
-                    ambientColor = accentStart.copy(alpha = if (glass.isDark) 0.34f else 0.20f),
-                    spotColor = Color.Black.copy(alpha = if (glass.isDark) 0.42f else 0.16f)
+                    ambientColor = Color.Black.copy(alpha = if (glass.isDark) 0.35f else 0.08f),
+                    spotColor = Color.Black.copy(alpha = if (glass.isDark) 0.45f else 0.12f)
                 )
                 .clip(pillShape)
-                .background(
-                    if (isIdle && !isDragging) {
-                        glass.glassSurfaceStrong.copy(alpha = if (glass.isDark) 0.78f else 0.86f)
-                    } else {
-                        glass.glassSurfaceStrong
-                    }
-                )
-                .drawWithCache {
-                    val topRim = if (glass.isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.96f)
-                    onDrawWithContent {
-                        drawContent()
-                        drawLine(
-                            color = topRim,
-                            start = Offset(x = size.width * 0.22f, y = 1.2f),
-                            end = Offset(x = size.width * 0.78f, y = 1.2f),
-                            strokeWidth = 1.4f
-                        )
-                    }
-                }
+                .background(surfaceColor)
                 .border(
-                    width = if (isDragging) 1.5.dp else 1.1.dp,
-                    brush = borderBrush,
+                    width = 1.dp,
+                    color = borderColor,
                     shape = pillShape
                 )
                 .pointerInput(Unit) {
@@ -1465,7 +1441,7 @@ private fun DraggableFloatingGlassOrb(
                 .testTag("floating_quick_menu_handle")
         ) {
             if (isIdle && !isDragging) {
-                // Idle sleek circular orb ("gola") — tap restores Bottom Bar immediately, long-press opens Menu
+                // Clean shadcn/ui minimal circular FAB — tap restores Bottom Bar, long-press opens Menu
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -1483,28 +1459,15 @@ private fun DraggableFloatingGlassOrb(
                             }
                         )
                 ) {
-                    // Inner luminous droplet ring
-                    Box(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(
-                                        accentStart.copy(alpha = 0.90f),
-                                        accentEnd.copy(alpha = 0.45f)
-                                    )
-                                )
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = Color.White.copy(alpha = 0.65f),
-                                shape = CircleShape
-                            )
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                        contentDescription = "Show Bottom Dock",
+                        tint = iconColor,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             } else {
-                // Expanded active pill: [↑ Restore Dock | ⋯ Menu]
+                // Clean shadcn/ui expanded floating toolbar: [↑ Restore Dock | ⋯ Menu]
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1516,7 +1479,7 @@ private fun DraggableFloatingGlassOrb(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .size(36.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1527,20 +1490,20 @@ private fun DraggableFloatingGlassOrb(
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowUp,
                             contentDescription = "Show Bottom Dock",
-                            tint = accentStart,
+                            tint = iconColor,
                             modifier = Modifier.size(22.dp)
                         )
                     }
                     Box(
                         modifier = Modifier
                             .size(width = 1.dp, height = 18.dp)
-                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                            .background(dividerColor)
                     )
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
-                            .size(36.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1552,7 +1515,7 @@ private fun DraggableFloatingGlassOrb(
                         Icon(
                             imageVector = Icons.Rounded.MoreHoriz,
                             contentDescription = stringResource(R.string.cd_menu),
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = mutedIconColor,
                             modifier = Modifier.size(20.dp)
                         )
                     }

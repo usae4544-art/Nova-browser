@@ -2,40 +2,41 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Obsidian Slate Dark Palette (clean graphite/charcoal — zero purple, zero neon)
-val DeepCosmicBg = Color(0xFF0B0B0D)
-val DeepCosmicSurface = Color(0xFF141418)
-val DeepCosmicElevated = Color(0xFF1E1E24)
+// shadcn/ui + DaisyUI Zinc Dark Palette (high-contrast monochrome + 1px architectural borders)
+val DeepCosmicBg = Color(0xFF09090B)        // zinc-950
+val DeepCosmicSurface = Color(0xFF0F0F12)   // card
+val DeepCosmicElevated = Color(0xFF18181B)  // zinc-900 / muted
 
-// Refined single-hue Signal Blue accents (kept original constant names for project-wide compatibility)
-val ElectricCyan = Color(0xFF3B82F6)
-val LuminousViolet = Color(0xFF60A5FA)
-val NeonIndigo = Color(0xFF2563EB)
-val PlasmaBlue = Color(0xFF2563EB)
-val AuroraMagenta = Color(0xFF93C5FD)
+// Primary monochrome zinc accents (kept legacy constant names for project-wide compatibility)
+val ElectricCyan = Color(0xFFFAFAFA)        // zinc-50 primary accent in dark mode
+val LuminousViolet = Color(0xFFE4E4E7)      // zinc-200 secondary highlight
+val NeonIndigo = Color(0xFF27272A)          // zinc-800 tonal surface
+val PlasmaBlue = Color(0xFF18181B)          // zinc-900
+val AuroraMagenta = Color(0xFFA1A1AA)       // zinc-400 muted accent
 
-val MintSecure = Color(0xFF10B981)
-val AmberWarning = Color(0xFFF59E0B)
-val CoralDanger = Color(0xFFEF4444)
+// DaisyUI semantic status colors
+val MintSecure = Color(0xFF10B981)          // emerald-500
+val AmberWarning = Color(0xFFF59E0B)        // amber-500
+val CoralDanger = Color(0xFFEF4444)         // red-500
 
-// Incognito Stealth Matte Carbon & Brushed Titanium Palette (zero purple)
-val IncognitoBg = Color(0xFF070708)
-val IncognitoSurface = Color(0xFF121214)
-val IncognitoElevated = Color(0xFF1F1F23)
-val IncognitoAccent = Color(0xFFE4E4E7)
-val IncognitoHighlight = Color(0xFFF4F4F5)
+// Incognito Stealth (shadcn/ui pure black carbon)
+val IncognitoBg = Color(0xFF050506)
+val IncognitoSurface = Color(0xFF101012)
+val IncognitoElevated = Color(0xFF1C1C1F)
+val IncognitoAccent = Color(0xFFE4E4E7)     // zinc-200
+val IncognitoHighlight = Color(0xFFFAFAFA)  // zinc-50
 
-// Pure Editorial Light Palette (crisp iOS neutral off-white & Safari blue — zero lavender)
-val FrostLightBg = Color(0xFFF5F5F7)
-val FrostLightSurface = Color(0xFFFFFFFF)
-val FrostLightElevated = Color(0xFFECECEF)
-val FrostPrimary = Color(0xFF0A66E6)
-val FrostSecondary = Color(0xFF2563EB)
-val FrostTertiary = Color(0xFF0284C7)
-val FrostOnBg = Color(0xFF0B0B0F)
-val FrostOnSurfaceVariant = Color(0xFF5A5A64)
+// shadcn/ui + DaisyUI Zinc Light Palette (clean neutral off-white & crisp carbon ink)
+val FrostLightBg = Color(0xFFFAFAFA)        // zinc-50 canvas
+val FrostLightSurface = Color(0xFFFFFFFF)   // pure white card
+val FrostLightElevated = Color(0xFFF4F4F5)  // zinc-100 muted
+val FrostPrimary = Color(0xFF09090B)        // zinc-950 signature shadcn button
+val FrostSecondary = Color(0xFF27272A)      // zinc-800
+val FrostTertiary = Color(0xFF52525B)       // zinc-600
+val FrostOnBg = Color(0xFF09090B)           // zinc-950
+val FrostOnSurfaceVariant = Color(0xFF71717A) // zinc-500
 
-// Crisp Neutral Text Colors for Dark & Incognito
-val TextPrimaryDark = Color(0xFFF5F5F7)
-val TextSecondaryDark = Color(0xFFA1A1AA)
-val TextMutedDark = Color(0xFF71717A)
+// Crisp Zinc Foreground Text Colors
+val TextPrimaryDark = Color(0xFFFAFAFA)     // zinc-50
+val TextSecondaryDark = Color(0xFFA1A1AA)   // zinc-400
+val TextMutedDark = Color(0xFF71717A)       // zinc-500
